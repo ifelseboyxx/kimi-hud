@@ -104,6 +104,11 @@ void describe('toml-statusline', () => {
     );
     assert.equal(isKimiHudStatusLineCommand('kimi-hud statusline'), true);
     assert.equal(isKimiHudStatusLineCommand('C:\\kimi-hud\\bin\\kimi-hud-status.cmd'), true);
+    assert.equal(
+      isKimiHudStatusLineCommand('C:\\Users\\RUNNER~1\\AppData\\Local\\kimi-hud\\kimi-hud-status.cmd'),
+      true,
+    );
+    assert.equal(isKimiHudStatusLineCommand('node ~/evil/kimi-hud/dist/hud.mjs'), false);
     assert.equal(isKimiHudStatusLineCommand('/tmp/foreign-tool/kimi-hud-status'), false);
     assert.equal(
       isKimiHudStatusLineCommand('/tmp/foreign-tool/kimi-hud-status', undefined, ['/managed/kimi-hud-status.cmd']),

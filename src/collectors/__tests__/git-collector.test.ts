@@ -92,13 +92,17 @@ void describe('git-collector', () => {
       );
       writeFileSync(path.join(repoDir, 'b.log'), 'log-entry\n', 'utf8');
       writeFileSync(path.join(repoDir, 'c.esc'), 'esc-entry\n', 'utf8');
-      execFileSync(
-        'git',
-        ['-C', repoDir, '-c', 'filter.wtfilt.clean=', '-c', 'filter.a"b.clean=', 'add', 'b.log', 'c.esc'],
-        {
-          stdio: 'ignore',
+      execFileSync('git', ['-C', repoDir, 'add', 'b.log', 'c.esc'], {
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          GIT_CONFIG_COUNT: '2',
+          GIT_CONFIG_KEY_0: 'filter.wtfilt.clean',
+          GIT_CONFIG_VALUE_0: '',
+          GIT_CONFIG_KEY_1: 'filter.a"b.clean',
+          GIT_CONFIG_VALUE_1: '',
         },
-      );
+      });
       writeFileSync(path.join(repoDir, 'a.txt'), 'trigger-legacy-and-worktree\n', 'utf8');
       writeFileSync(path.join(repoDir, 'b.log'), 'trigger-wt-filter\n', 'utf8');
       writeFileSync(path.join(repoDir, 'c.esc'), 'trigger-escaped-filter\n', 'utf8');

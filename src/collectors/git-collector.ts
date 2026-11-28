@@ -166,13 +166,14 @@ function readHeadBranchFallback(meta: GitDirMetadata, nowMs: number): GitRepoSta
   }
 }
 
-// Collect repo-defined filter/diff driver names so we neutralize clean/process/smudge/textconv via `-c key=`.
-function collectFilterNeutralizationArgs(
+// Collect repo-defined filter/diff driver names and neutralize clean/process/smudge/textconv via GIT_CONFIG_COUNT env vars
+// (avoids Windows CreateProcess argv quote mangling on escaped subsections such as [filter "a\"b"]).
+function applyFilterNeutralizationEnv(
   meta: GitDirMetadata,
   cwd: string,
   remainingMs: () => number,
-  env: NodeJS.ProcessEnv,
-): readonly string[] | null {
+  baseEnv: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv | null {
   const neutralizedKeys = new Set<string>();
   const filterNames = new Set<string>();
   const diffNames = new Set<string>();
@@ -237,7 +238,7 @@ function collectFilterNeutralizationArgs(
           maxBuffer: 128 * 1024,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'ignore'],
-          env,
+          env: baseEnv,
         },
       );
       for (const entry of out.split('\0')) {
@@ -261,11 +262,16 @@ function collectFilterNeutralizationArgs(
     neutralizedKeys.add(`diff.${name}.textconv`);
     neutralizedKeys.add(`diff.${name}.command`);
   }
-  const extra: string[] = [];
+  if (neutralizedKeys.size === 0) return baseEnv;
+  const nextEnv: NodeJS.ProcessEnv = { ...baseEnv };
+  let idx = 0;
   for (const key of neutralizedKeys) {
-    extra.push('-c', `${key}=`);
+    nextEnv[`GIT_CONFIG_KEY_${String(idx)}`] = key;
+    nextEnv[`GIT_CONFIG_VALUE_${String(idx)}`] = '';
+    idx += 1;
   }
-  return extra;
+  nextEnv.GIT_CONFIG_COUNT = String(idx);
+  return nextEnv;
 }
 
 function parsePorcelainV2(output: string): {
@@ -327,14 +333,13 @@ function parseNumstatTotals(output: string): { readonly added: number; readonly 
 
 function runGitReadOnly(
   cwd: string,
-  extraArgs: readonly string[],
   args: readonly string[],
   timeoutMs: number,
   env: NodeJS.ProcessEnv,
 ): string | null {
   if (timeoutMs < MIN_SUBPROCESS_BUDGET_MS) return null;
   try {
-    return execFileSync('git', [...SAFE_GIT_PREFIX_ARGS, ...extraArgs, ...args], {
+    return execFileSync('git', [...SAFE_GIT_PREFIX_ARGS, ...args], {
       cwd,
       encoding: 'utf8',
       timeout: timeoutMs,
@@ -403,20 +408,14 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     return cached.status;
   }
 
-  const env = buildCleanGitEnv();
+  const baseEnv = buildCleanGitEnv();
   const remaining = (): number => Math.min(timeoutMs, deadlineMs - Date.now());
-  const extraSafeArgs = collectFilterNeutralizationArgs(meta, resolvedCwd, remaining, env);
-  if (extraSafeArgs === null) {
+  const env = applyFilterNeutralizationEnv(meta, resolvedCwd, remaining, baseEnv);
+  if (env === null) {
     return cached?.status ?? readHeadBranchFallback(meta, nowMs);
   }
 
-  const statusOut = runGitReadOnly(
-    resolvedCwd,
-    extraSafeArgs,
-    ['status', '--porcelain=v2', '--branch'],
-    remaining(),
-    env,
-  );
+  const statusOut = runGitReadOnly(resolvedCwd, ['status', '--porcelain=v2', '--branch'], remaining(), env);
   if (statusOut === null) {
     return cached?.status ?? readHeadBranchFallback(meta, nowMs);
   }
@@ -429,7 +428,6 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
   if (parsed.unstagedCount > 0) {
     const unstagedOut = runGitReadOnly(
       resolvedCwd,
-      extraSafeArgs,
       ['diff', '--no-ext-diff', '--no-textconv', '--numstat'],
       remaining(),
       env,
@@ -445,7 +443,6 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
   if (parsed.stagedCount > 0) {
     const stagedOut = runGitReadOnly(
       resolvedCwd,
-      extraSafeArgs,
       ['diff', '--no-ext-diff', '--no-textconv', '--cached', '--numstat'],
       remaining(),
       env,

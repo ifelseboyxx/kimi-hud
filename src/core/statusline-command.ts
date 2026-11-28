@@ -108,7 +108,8 @@ export function isKimiHudStatusLineCommand(
       const code = tok.charCodeAt(i);
       if (code <= 0x1f || code === 0x7f) return false;
     }
-    if (tok.includes('~') && tok !== CANONICAL_MANAGED_HUD_PATH && tok !== CANONICAL_MANAGED_CLI_PATH) {
+    // Block leading shell tilde expansion (e.g. `~/evil`, `~root/...`), while allowing Windows 8.3 short paths (`RUNNER~1`).
+    if (tok.startsWith('~') && tok !== CANONICAL_MANAGED_HUD_PATH && tok !== CANONICAL_MANAGED_CLI_PATH) {
       return false;
     }
   }

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TSC_BIN = path.join(ROOT_DIR, 'node_modules', '.bin', process.platform === 'win32' ? 'tsc.cmd' : 'tsc');
+const TSC_JS = path.join(ROOT_DIR, 'node_modules', 'typescript', 'bin', 'tsc');
 
 void describe('dist declaration integrity', () => {
   void it('declares every runtime value export from dist/index.mjs and typechecks under strict tsc', () => {
@@ -49,8 +49,18 @@ void describe('dist declaration integrity', () => {
         'utf8',
       );
       execFileSync(
-        TSC_BIN,
-        ['--noEmit', '--strict', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--skipLibCheck', probePath],
+        process.execPath,
+        [
+          TSC_JS,
+          '--noEmit',
+          '--strict',
+          '--module',
+          'NodeNext',
+          '--moduleResolution',
+          'NodeNext',
+          '--skipLibCheck',
+          probePath,
+        ],
         { cwd: ROOT_DIR, encoding: 'utf8', stdio: 'pipe', windowsHide: true },
       );
       assert.ok(true);

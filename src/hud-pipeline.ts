@@ -13,6 +13,8 @@ import type { HudPipelineOptions, HudSegmentId, KimiStatusLinePayload, RenderSta
 
 const HUD_TOTAL_BUDGET_MS = 180;
 const HUD_GIT_TIMEOUT_MS = 120;
+const HUD_SNAPSHOT_RESERVE_MS = 25;
+const HUD_SNAPSHOT_GRACE_MS = 40;
 const MAX_STDIN_BYTES = 128 * 1024;
 
 const SESSION_SEGMENTS: ReadonlySet<HudSegmentId> = new Set([
@@ -124,19 +126,24 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
       })
     : null;
 
+  const gitDeadlineMs = Math.min(deadlineMs - HUD_SNAPSHOT_RESERVE_MS, Date.now() + HUD_GIT_TIMEOUT_MS);
   const git = needsGit
     ? collectGitStatus({
         cwd: payload.cwd,
         kimiHome,
         ttlMs: config.gitCacheTtlMs,
         timeoutMs: HUD_GIT_TIMEOUT_MS,
-        deadlineMs,
+        deadlineMs: gitDeadlineMs,
         allowCacheWrite,
       })
     : null;
 
   let snapshotUrl: string | undefined;
-  if (needsSnapshot && Date.now() < deadlineMs && (session !== null || git !== null || quota !== null)) {
+  if (
+    needsSnapshot &&
+    Date.now() < deadlineMs + HUD_SNAPSHOT_GRACE_MS &&
+    (session !== null || git !== null || quota !== null)
+  ) {
     const snapshotKey = payload.sessionId.trim() || payload.cwd.trim() || 'default';
     const markdown = formatSessionSnapshotMarkdown({
       payload,
