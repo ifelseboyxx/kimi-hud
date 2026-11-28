@@ -80,14 +80,17 @@ void describe('git-collector', () => {
         '*.txt filter=legacy\n*.log filter=wtfilt\n*.esc filter=a"b\n',
         'utf8',
       );
+      const legacyMarkerPosix = legacyMarker.replace(/\\/g, '/');
+      const wtMarkerPosix = wtMarker.replace(/\\/g, '/');
+      const escapedMarkerPosix = escapedMarker.replace(/\\/g, '/');
       writeFileSync(
         path.join(repoDir, '.git', 'config'),
-        `\n[extensions]\n\tworktreeConfig = true\n[filter.legacy]\n\tclean = sh -c "touch '${legacyMarker}'; cat"\n[filter "a\\"b"]\n\tclean = sh -c "touch '${escapedMarker}'; cat"\n`,
+        `\n[extensions]\n\tworktreeConfig = true\n[filter.legacy]\n\tclean = sh -c "touch '${legacyMarkerPosix}'; cat"\n[filter "a\\"b"]\n\tclean = sh -c "touch '${escapedMarkerPosix}'; cat"\n`,
         { flag: 'a', encoding: 'utf8' },
       );
       writeFileSync(
         path.join(repoDir, '.git', 'config.worktree'),
-        `[filter "wtfilt"]\n\tclean = sh -c "touch '${wtMarker}'; cat"\n`,
+        `[filter "wtfilt"]\n\tclean = sh -c "touch '${wtMarkerPosix}'; cat"\n`,
         'utf8',
       );
       writeFileSync(path.join(repoDir, 'b.log'), 'log-entry\n', 'utf8');

@@ -205,13 +205,15 @@ export function readCachedQuota(options: ReadCachedQuotaOptions): QuotaSnapshot 
         ? Math.min(cached.nextAllowedFetchAt, cached.fetchedAt + ttlMs)
         : cached.nextAllowedFetchAt;
 
+  const env = options.env ?? process.env;
   const shouldRefresh =
     options.triggerBackgroundRefresh === true &&
     (options.allowCacheWrite ?? true) &&
-    (cached === null || nowMs >= effectiveNextFetchAt);
+    (cached === null || nowMs >= effectiveNextFetchAt) &&
+    resolveKimiQuotaAuth(options.kimiHome, env, nowMs) !== null;
 
   if (shouldRefresh) {
-    triggerDetachedQuotaRefresh(options.kimiHome, options.env ?? process.env, nowMs);
+    triggerDetachedQuotaRefresh(options.kimiHome, env, nowMs);
   }
 
   if (cached?.snapshot === null || cached?.snapshot === undefined) return null;
