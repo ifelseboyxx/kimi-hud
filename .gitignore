@@ -1,0 +1,69 @@
+# OS and filesystem artifacts
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+
+# Editor / IDE (keep shared .vscode config)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.code-workspace
+.idea/
+*.iml
+*.sw?
+
+# Environment and secrets (keep public .npmrc)
+.env
+.env.*
+!.env.example
+.env.*.local
+*.pem
+*.key
+!/.npmrc
+
+# Dependencies, logs, and crash reports
+node_modules/
+.pnpm-store/
+.npm/
+logs/
+*.log
+.pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pids/
+*.pid
+*.seed
+*.pid.lock
+*.tgz
+
+# Build caches and coverage (dist/ is tracked for zero-build Kimi plugin install)
+*.tsbuildinfo
+.vite/
+vite.config.*.timestamp-*
+.rolldown/
+.turbo/
+.cache/
+/coverage/
+*.lcov
+.husky/_/
+
+# AI assistant local scratch and materialized client skills (keep top-level skills/)
+.agents/skills/
+.claude/skills/
+.codex/skills/
+.cursor/skills/
+.kimi-code/skills/
+.claude/settings.local.json
+CLAUDE.local.md
+AGENTS.local.md
+.scratch/
