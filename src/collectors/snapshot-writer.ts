@@ -66,7 +66,7 @@ export function writeSnapshotIfChanged(
       }
     }
 
-    writeFileAtomicSync(filePath, nextBytes, { mode: 0o600 });
+    writeFileAtomicSync(filePath, nextBytes, { mode: 0o600, fsync: false });
     return {
       filePath,
       fileUrl: pathToFileURL(filePath).href,

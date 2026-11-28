@@ -121,7 +121,7 @@ function scanWireDeltaFromFd(
   let lineLen = 0;
 
   while (readPos < handle.size && bytesReadTotal < remainingBudgetBytes) {
-    if (deadlineMs !== undefined && Date.now() >= deadlineMs) break;
+    if (bytesReadTotal > 0 && deadlineMs !== undefined && Date.now() >= deadlineMs) break;
     const toRead = Math.min(SCAN_CHUNK_BYTES, handle.size - readPos, remainingBudgetBytes - bytesReadTotal);
     const chunk = Buffer.allocUnsafe(toRead);
     let actualRead = 0;
@@ -297,7 +297,7 @@ export function collectSessionMetrics(options: CollectSessionOptions): SessionMe
       const prevCursor = needsFullRescan ? undefined : cached?.cursors[handle.agentId];
       const startOffset = prevCursor?.offset ?? 0;
       const startSkip = prevCursor?.skipToNewline === true;
-      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+      if (handle.agentId !== 'main' && deadlineMs !== undefined && Date.now() >= deadlineMs) {
         nextCursors[handle.agentId] = {
           offset: startOffset,
           ino: handle.ino,

@@ -126,6 +126,7 @@ export interface AtomicWriteOptions {
   readonly mode?: number;
   readonly dirMode?: number;
   readonly refuseParentSymlink?: boolean;
+  readonly fsync?: boolean;
 }
 
 export function ensureDirSecureSync(dirPath: string, mode = 0o700, refuseSymlink = true): void {
@@ -209,7 +210,9 @@ export function writeFileAtomicSync(
     if (process.platform !== 'win32') {
       fchmodSync(fd, mode);
     }
-    fsyncSync(fd);
+    if (options.fsync !== false) {
+      fsyncSync(fd);
+    }
     closeSync(fd);
     fd = null;
     renameSync(tmpPath, filePath);

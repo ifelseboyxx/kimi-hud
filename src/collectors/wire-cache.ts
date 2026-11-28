@@ -268,7 +268,7 @@ export function saveWireCache(cachePath: string, payload: PersistedWireCache): v
   try {
     const serialized = JSON.stringify(payload);
     if (Buffer.byteLength(serialized, 'utf8') <= MAX_WIRE_CACHE_BYTES) {
-      writeFileAtomicSync(cachePath, serialized, { mode: 0o600 });
+      writeFileAtomicSync(cachePath, serialized, { mode: 0o600, fsync: false });
     }
   } catch {
     // Cache persistence is best-effort only.

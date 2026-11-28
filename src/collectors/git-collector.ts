@@ -484,7 +484,7 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
       };
       const serialized = JSON.stringify(entry);
       if (Buffer.byteLength(serialized, 'utf8') <= MAX_GIT_CACHE_BYTES) {
-        writeFileAtomicSync(cachePath, serialized, { mode: 0o600 });
+        writeFileAtomicSync(cachePath, serialized, { mode: 0o600, fsync: false });
       }
     } catch {
       // Cache persistence is best-effort only.
