@@ -1,8 +1,10 @@
+import { MAX_SAFE_TIMESTAMP_MS, MAX_SINGLE_DURATION_MS } from '../core/duration.ts';
 import { lstatIfPresentSync, readFileStrictUtf8Sync, writeFileAtomicSync } from '../core/fs-utils.ts';
 import { isFiniteNum, isPlainObject, stripUnsafeKeys } from '../core/guards.ts';
+import { MAX_BOUNDED_ID_LEN } from '../core/wire-extractors.ts';
 import type { MutableTokenBucket, WireAccumulatorState } from '../types.ts';
 
-export const WIRE_CACHE_VERSION: number = 4;
+export const WIRE_CACHE_VERSION: number = 5;
 export const MAX_WIRE_CACHE_BYTES: number = 2 * 1024 * 1024;
 
 export interface WireFileCursor {
@@ -26,6 +28,30 @@ function isNonNegFinite(v: unknown): v is number {
 
 function isNullableStr(v: unknown): v is string | null {
   return v === null || typeof v === 'string';
+}
+
+function isNonNegSafeInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+}
+
+function isNullableSingleDurationMs(v: unknown): v is number | null {
+  return v === null || (isNonNegSafeInt(v) && v <= MAX_SINGLE_DURATION_MS);
+}
+
+function isNullableTurnOutcome(v: unknown): boolean {
+  return v === null || v === 'completed' || v === 'failed' || v === 'cancelled';
+}
+
+function isNullableBoundedId(v: unknown): v is string | null {
+  return v === null || (typeof v === 'string' && v.length <= MAX_BOUNDED_ID_LEN);
+}
+
+function isBoundedIdArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length <= MAX_BOUNDED_ID_LEN);
+}
+
+function isNullableTimestampMs(v: unknown): v is number | null {
+  return v === null || (isFiniteNum(v) && v > 0 && v <= MAX_SAFE_TIMESTAMP_MS);
 }
 
 function isNullableNonNegNum(v: unknown): v is number | null {
@@ -165,18 +191,27 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
     typeof c.hasMainReportedUsage !== 'boolean' ||
     !isValidBucket(c.mainReportedUsage) ||
     !isValidBucket(c.mainObservedUsage) ||
-    !Array.isArray(c.seenObservedMessageIds) ||
-    !c.seenObservedMessageIds.every((x) => typeof x === 'string') ||
+    !isBoundedIdArray(c.seenObservedMessageIds) ||
+    !isBoundedIdArray(c.seenPerfTtftMessageIds) ||
+    !isBoundedIdArray(c.seenPerfThroughputMessageIds) ||
     !isNonNegFinite(c.ttftSumMs) ||
     !isNonNegFinite(c.ttftCount) ||
     !isNullableNonNegNum(c.lastTtftMs) ||
     !isNonNegFinite(c.throughputSum) ||
     !isNonNegFinite(c.throughputCount) ||
     !isNullableNonNegNum(c.lastThroughputTokPerSec) ||
-    !isNullableNonNegNum(c.lastTurnDurationMs) ||
+    !isNullableSingleDurationMs(c.lastTurnDurationMs) ||
+    !isNonNegSafeInt(c.totalTurnDurationMs) ||
+    !isNonNegSafeInt(c.turnCount) ||
     !isNullableNonNegNum(c.contextTokens) ||
     typeof c.compacting !== 'boolean' ||
     typeof c.turnActive !== 'boolean' ||
+    !isNullableTimestampMs(c.turnStartedAt) ||
+    !isNullableTurnOutcome(c.lastTurnOutcome) ||
+    !isNullableBoundedId(c.activeTurnId) ||
+    !isNullableBoundedId(c.lastClosedTurnId) ||
+    !isNullableSingleDurationMs(c.lastClosedTurnDurationMs) ||
+    typeof c.lastClosedWasCancel !== 'boolean' ||
     !isNullableNonNegNum(c.retryingAttempt) ||
     !isNullableStr(c.lastError) ||
     typeof c.swarmMode !== 'boolean' ||
@@ -189,11 +224,21 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
     !c.agentsMdFiles.every((x) => typeof x === 'string') ||
     !isNonNegFinite(c.toolCallCount) ||
     !Array.isArray(c.todos) ||
-    !isNullableNonNegNum(c.updatedAt) ||
+    !isNullableTimestampMs(c.updatedAt) ||
     !isValidNestedMaps(c)
   ) {
     return null;
   }
+
+  // Cross-field duration accounting invariants reject contradictory persisted states.
+  const totalDur = c.totalTurnDurationMs;
+  const turnCount = c.turnCount;
+  const lastDur = c.lastTurnDurationMs;
+  const lastClosedDur = c.lastClosedTurnDurationMs;
+  if (totalDur > 0 && turnCount === 0) return null;
+  if (lastDur !== null && (turnCount === 0 || totalDur < lastDur)) return null;
+  if (lastClosedDur !== null && (turnCount === 0 || totalDur < lastClosedDur)) return null;
+  if (!c.turnActive && (c.turnStartedAt !== null || c.activeTurnId !== null)) return null;
 
   for (const todo of c.todos) {
     if (!isPlainObject(todo) || typeof todo.title !== 'string') return null;
@@ -213,6 +258,9 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
 
   return {
     ...(c as unknown as WireAccumulatorState),
+    seenObservedMessageIds: [...(c.seenObservedMessageIds as string[])],
+    seenPerfTtftMessageIds: [...(c.seenPerfTtftMessageIds as string[])],
+    seenPerfThroughputMessageIds: [...(c.seenPerfThroughputMessageIds as string[])],
     mainReportedUsage: { ...c.mainReportedUsage },
     mainObservedUsage: { ...c.mainObservedUsage },
     agentWireUsage,

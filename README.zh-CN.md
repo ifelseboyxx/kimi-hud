@@ -26,10 +26,10 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
 
 ## 显示效果
 
-在 Kimi Code CLI 中，`kimi-hud` 渲染在宿主内置第 2 行正上方（默认预设自动省略第 1 行的 `context`，避免与第 2 行重复）：
+在 Kimi Code CLI 中，`kimi-hud` 渲染在宿主内置第 2 行正上方。由于宿主仅提供单行且从右侧硬截断（不传终端列宽），默认 `balanced` 预设按第一性原理保持克制——只把高频且正文/第 2 行未直接展示的核心状态留在第 1 行，把 `alerts` 前置（正常态占 0 列宽），所有低频与长尾明细仍完整保留在 `snapshot`、`inspect`、`watch` 与 `--preset full` 中：
 
 ```text
- auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ~$0.185 | 5h 73%(2h14m) · 7d 74%(4d6h) | ▸ Edit(wire-collector.ts) | skill:ask-matt | mcp:2 | agents:1/2 | ◐ todo:2/4 | snapshot
+ auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ◐ 1m24s | 86tok/s | cache 87% | 5h 73%(2h14m) · 7d 74%(4d6h) | ~$0.185 | snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 
@@ -42,32 +42,33 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
  Git      main (dirty) | S:1 M:1 ?:0 | +48 -12 | ^1 v0
  Quota    5h: 73% left (2h14m) | 7d: 74% left (4d6h)
  Cost     ~$0.185 / ¥1.34 | total:148.0k (in:18.0k cache:120.0k/87% out:10.0k)
- Perf     TTFT 410ms (avg 430ms) | 86 tok/s | turn:active
+ Perf     TTFT 410ms (avg 430ms) | 86 tok/s (avg 78) | turn:active (1m24s) | exec 18m37s
  Tools (6)
-   ▸ Edit wire-collector.ts
-   ✓ Read format-statusline.ts
+   ▸ Edit wire-collector.ts (4.2s)
+   ✓ Read format-statusline.ts (180ms)
  Agents (2)
-   ◐ coder [running] 24.5k tok
-   ✓ reviewer [completed] 12.1k tok
+   ◐ coder [running] 24.5k tok · 1m12s
+   ✓ reviewer [completed] 12.1k tok · 42s
  Todos (2/4)
    ◐ Verify status_line rollback guards
 ```
 
 - **身份与模式（`mode`、`model`、`thinking`）** — 权限与运行态标记（`auto`、`yolo`、`plan`、`swarm`、`tower`）、当前模型别名与思考强度（`low` / `medium` / `high` / `xhigh` / `max`）
 - **工作区与 Git（`workspace`、`git`）** — 仓库目录与带缓存的无锁 Git 状态（`git:(branch*)`、`+N -M` 变更行数与 `+N^-Mv` 领先/落后提交数；自动中和仓库级 hooks/filters/textconv 并禁止部分克隆按需联网取对象）
-- **费用、额度与性能（`cost`、`quota`、`perf`、`cache`）** — 100% 离线美元 / 人民币会话费用估算（估算值带 `~` 前缀）、实时 **5 小时滚动与 7 天周套餐剩余额度**（`5h 73%(2h14m) · 7d 74%(4d6h)`，按余量自动绿/黄/红着色并支持离线过期灰显，后台异步缓存官方 `/coding/v1/usages`），以及首字延迟（`TTFT`）、流式吞吐（`tok/s`）与缓存命中率
-- **活跃状态、能力与快照（`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`alerts`、`snapshot`）** — 运行中工具、最近激活的 Skill（运行中青色高亮 `skill:ask-matt`，回合结束后柔和灰显）、MCP 健康计数（正常静默灰显 `mcp:2`，异常红字高亮 `mcp:1/2!` 且自动避免重复告警）、可选 `AGENTS.md:N` 规则计数、子代理/Swarm 计数、待办进度、待审批/重试告警，以及可点击 OSC 8 `snapshot` 链接（打开本地 `0o600` Markdown 完整快照）
+- **执行耗时、吞吐、缓存、额度与费用（`duration`、`tps`、`perf`、`cache`、`quota`、`cost`）** — 实时 **执行耗时**（回合执行中青色实时计时 `◐ 1m24s`，结束后展示上轮耗时 `✓ 31s` / 异常 `! 1h09m`，并在 `inspect`、`watch` 与快照中一并展示累计执行耗时与工具/子代理耗时）、紧凑流式速度（`tps` 默认仅输出 `86tok/s`，切到 `perf` 输出 `TTFT 410ms 86tok/s` 且两者同开自动去重）、缓存命中率（`cache 87%`，命中率 `>= 50%` 绿色高亮）、实时 **5 小时滚动与 7 天周套餐剩余额度**（`5h 73%(2h14m) · 7d 74%(4d6h)`，按余量自动绿/黄/红着色并支持离线过期灰显，后台异步缓存官方 `/coding/v1/usages`），以及 100% 离线美元 / 人民币会话费用估算（估算值带 `~` 前缀）
+- **前置异常告警、按需展开片段与快照（`alerts`、`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`snapshot`）** — `alerts` 前置在模型后方（正常态 0 列宽），异常时高亮 `APPROVAL(N)`、`retry#N`，并在未显示 `mcps` / `activity` 时自动接管 `MCP!(N)` 与 `compacting` 提示；活跃工具（耗时 `>= 1s` 自动附带实时耗时）、最近激活 Skill（`skill:ask-matt`）、MCP 计数（`mcp:2` / `mcp:1/2!`）、可选 `AGENTS.md:N` 规则计数、子代理/Swarm 与待办进度均可通过 `--enable` 单项开启或 `--preset full` 一键全开，行尾同时保留可点击 OSC 8 `snapshot` 链接（打开本地 `0o600` Markdown 完整快照）
 
 ### 单行展示预设
 
 | 预设 | 默认行内片段（`segments`） | 适用场景 |
 | :--- | :--- | :--- |
-| `balanced` *(默认)* | `mode`、`model`、`thinking`、`workspace`、`git`、`cost`、`quota`、`activity`、`skills`、`mcps`、`agents`、`todos`、`alerts`、`snapshot` | 日常开发，单行信息密度均衡 |
-| `compact` | `mode`、`model`、`thinking`、`workspace`、`git`、`cost`、`quota`、`alerts`、`snapshot` | 较窄终端，隐藏活动与吞吐指标 |
-| `minimal` | `mode`、`model`、`workspace`、`git` | 极简底栏，仅保留核心状态 |
-| `perf` | `mode`、`model`、`thinking`、`workspace`、`git`、`perf`、`cache`、`cost`、`quota`、`alerts`、`snapshot` | 聚焦吞吐、TTFT、缓存命中、费用与额度 |
+| `balanced` *(默认)* | `mode`、`model`、`thinking`、`alerts`、`workspace`、`git`、`duration`、`tps`、`cache`、`quota`、`cost`、`snapshot` | 日常克制默认（约 115–140 列）；聚焦高频核心状态，异常前置防截断 |
+| `compact` | `mode`、`model`、`thinking`、`alerts`、`workspace`、`git`、`duration`、`quota`、`snapshot` | 较窄分屏（约 85–105 列） |
+| `minimal` | `mode`、`model`、`workspace`、`git` | 极简底栏（完全跳过 `wire.jsonl` 扫描） |
+| `perf` | `mode`、`model`、`thinking`、`alerts`、`workspace`、`git`、`duration`、`perf`、`cache`、`cost`、`quota`、`snapshot` | 延迟与吞吐调优（`TTFT` + `tok/s` + 缓存 + 费用 + 额度） |
+| `full` | `mode`、`model`、`thinking`、`alerts`、`workspace`、`git`、`duration`、`tps`、`cache`、`quota`、`cost`、`activity`、`skills`、`mcps`、`agents`、`todos`、`snapshot` | 超宽屏终端，单行展开全部活跃工具/能力片段 |
 
-伴随监控分屏 `kimi-hud watch` 另外支持 `full` *(默认)*、`compact`、`swarm`、`minimal` 四套多行预设，并随终端列宽自动收缩。
+伴随监控分屏 `kimi-hud watch` 另外支持 `full` *(默认)*、`compact`、`swarm`、`minimal` 四套多行预设，并随终端列宽自动收缩（四套布局均保留 `Cost` 缓存统计与 `Perf` 回合/累计耗时，`full`、`compact` 与 `swarm` 同时展示工具、子代理及后台任务耗时）。
 
 ## 安装
 
@@ -180,12 +181,12 @@ kimi-hud configure -i
 # 查看当前生效配置
 kimi-hud configure --show
 
-# 切换单行或 watch 预设、离线费用币种（usd | cny | both）与汇率
-kimi-hud configure --preset perf --watch-preset full
-kimi-hud configure --currency both --rate 7.25
+# 切换单行预设（balanced | compact | minimal | perf | full）、watch 预设、离线费用币种与汇率
+kimi-hud configure --preset full --watch-preset full
+kimi-hud configure --preset perf --currency both --rate 7.25
 
-# 单独开关指定片段
-kimi-hud configure --enable context --disable perf
+# 单独开关指定片段（例如在默认预设基础上补充活跃工具或隐藏费用）
+kimi-hud configure --enable activity --disable cost
 
 # 控制 5h/7d 套餐额度后台拉取（默认开启；设为 off 即可切回 100% 纯离线模式）与缓存周期（30..3600 秒）
 kimi-hud configure --quota off
@@ -205,9 +206,9 @@ kimi-hud configure --reset
 
 | 配置键 | 类型 / 取值 | 默认值 | 说明 |
 | :--- | :--- | :---: | :--- |
-| `preset` | `balanced` \| `compact` \| `minimal` \| `perf` | `balanced` | 单行状态栏密度预设。 |
+| `preset` | `balanced` \| `compact` \| `minimal` \| `perf` \| `full` | `balanced` | 单行状态栏密度预设。 |
 | `watchPreset` | `full` \| `compact` \| `swarm` \| `minimal` | `full` | `kimi-hud watch` 默认多行布局预设。 |
-| `segments` | `mode`、`model`、`thinking`、`workspace`、`git`、`cost`、`quota`、`perf`、`cache`、`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`alerts`、`context`、`snapshot` 的有序数组 | `balanced` 片段 | 显式启用的行内片段与顺序（因宿主第 2 行固定展示上下文，默认省略 `context`；开启 `rules` 时显示 `AGENTS.md:N`）。 |
+| `segments` | `mode`、`model`、`thinking`、`alerts`、`workspace`、`git`、`duration`、`tps`、`perf`、`cache`、`quota`、`cost`、`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`context`、`snapshot` 的有序数组 | `balanced` 片段 | 显式启用的行内片段与顺序（因宿主第 2 行固定展示上下文，默认省略 `context`；同时启用 `perf` 时 `tps` 自动去重；开启 `rules` 时显示 `AGENTS.md:N`）。 |
 | `disabledSegments` | 片段 ID 数组 | `[]` | 从当前预设中排除的片段列表（`--disable` / `--enable`）。 |
 | `costCurrency` | `usd` \| `cny` \| `both` | `usd` | 纯离线费用显示币种。 |
 | `usdToCnyRate` | 数值 `0.01..100` | `7.25` | 纯离线美元兑人民币汇率，跨单行 HUD、OSC 8 快照、检视器与 watch 分屏共享。 |

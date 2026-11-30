@@ -32,11 +32,14 @@ const SAMPLE_SESSION: SessionMetrics = {
     lastThroughputTokPerSec: 65,
     avgThroughputTokPerSec: 60,
     lastTurnDurationMs: 4200,
+    totalTurnDurationMs: 4200,
+    turnCount: 1,
     sampleCount: 3,
   },
   contextTokens: 110_000,
   compacting: false,
   turnActive: true,
+  turnStartedAt: null,
   retryingAttempt: null,
   lastError: null,
   swarmMode: true,
@@ -115,7 +118,7 @@ const SAMPLE_GIT: GitRepoStatus = {
 };
 
 void describe('pure renderers', () => {
-  void it('renders high-density statusline presets with git diff, cost, perf, activity, agents, todos, and alerts', () => {
+  void it('renders restrained balanced default plus full, compact, and perf presets with front-protected alerts and tps/perf dedup', () => {
     const balanced = formatStatusLine(PREVIEW_PAYLOAD, {
       color: false,
       session: SAMPLE_SESSION,
@@ -124,16 +127,57 @@ void describe('pure renderers', () => {
     });
     assert.ok(balanced.includes('auto swarm'));
     assert.ok(balanced.includes('[K3] high'));
-    assert.ok(balanced.includes('git:(feat/hud*) +42 -7 +2^'));
-    assert.ok(balanced.includes('$0.017'));
-    assert.ok(balanced.includes('▸ ReadFile(src/hud-entry.ts)'));
-    assert.ok(balanced.includes('skill:tdd'));
-    assert.ok(balanced.includes('mcp:1'));
-    assert.ok(balanced.includes('agents:1/1'));
-    assert.ok(balanced.includes('todo:1/3'));
     assert.ok(balanced.includes('APPROVAL(1)'));
+    assert.ok(balanced.indexOf('APPROVAL(1)') < balanced.indexOf('git:(feat/hud*) +42 -7 +2^'));
+    assert.ok(balanced.includes('65tok/s'));
+    assert.ok(balanced.includes('cache 80%'));
+    assert.ok(balanced.includes('$0.017'));
+    assert.equal(balanced.includes('TTFT '), false);
+    assert.equal(balanced.includes('▸ ReadFile'), false);
+    assert.equal(balanced.includes('skill:'), false);
+    assert.equal(balanced.includes('mcp:'), false);
+    assert.equal(balanced.includes('agents:'), false);
+    assert.equal(balanced.includes('todo:'), false);
     assert.equal(balanced.includes('AGENTS.md:'), false);
     assert.equal(balanced.includes('Ctx '), false);
+
+    // Simulating Kimi Code CLI raw right-edge truncation: front-placed alerts survive even at 60 cols.
+    const hostTruncated = truncateAnsi(balanced, 60);
+    assert.ok(hostTruncated.includes('APPROVAL(1)'));
+
+    const full = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: SAMPLE_SESSION,
+      git: SAMPLE_GIT,
+      config: { preset: 'full', costCurrency: 'usd' },
+    });
+    assert.ok(full.includes('auto swarm'));
+    assert.ok(full.includes('[K3] high'));
+    assert.ok(full.includes('APPROVAL(1)'));
+    assert.ok(full.includes('git:(feat/hud*) +42 -7 +2^'));
+    assert.ok(full.includes('65tok/s'));
+    assert.ok(full.includes('cache 80%'));
+    assert.ok(full.includes('$0.017'));
+    assert.ok(full.includes('▸ ReadFile(src/hud-entry.ts)'));
+    assert.ok(full.includes('skill:tdd'));
+    assert.ok(full.includes('mcp:1'));
+    assert.ok(full.includes('agents:1/1'));
+    assert.ok(full.includes('todo:1/3'));
+    assert.equal(full.includes('AGENTS.md:'), false);
+    assert.equal(full.includes('Ctx '), false);
+
+    const compact = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: SAMPLE_SESSION,
+      git: SAMPLE_GIT,
+      config: { preset: 'compact', costCurrency: 'usd' },
+    });
+    assert.ok(compact.includes('APPROVAL(1)'));
+    assert.ok(compact.includes('git:(feat/hud*) +42 -7 +2^'));
+    assert.equal(compact.includes('tok/s'), false);
+    assert.equal(compact.includes('cache '), false);
+    assert.equal(compact.includes('$0.017'), false);
+    assert.equal(compact.includes('ReadFile'), false);
 
     const perf = formatStatusLine(PREVIEW_PAYLOAD, {
       color: false,
@@ -144,6 +188,14 @@ void describe('pure renderers', () => {
     assert.ok(perf.includes('TTFT 380ms 65tok/s'));
     assert.ok(perf.includes('cache 80%'));
     assert.ok(perf.includes('¥0.12'));
+
+    // Enabling both tps and perf never prints tok/s twice.
+    const bothTpsAndPerf = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: SAMPLE_SESSION,
+      config: { preset: 'balanced', segments: ['model', 'tps', 'perf'] },
+    });
+    assert.equal(bothTpsAndPerf.split('65tok/s').length - 1, 1);
   });
 
   void it('spotlights most recent skill, deduplicates MCP failure alerts, supports rules chip, and compacts by priority', () => {
@@ -183,6 +235,25 @@ void describe('pure renderers', () => {
     });
     assert.ok(settledAnsi.includes('\x1b[2mskill:ask-matt +1\x1b[22m'));
     assert.ok(stripAnsi(settledAnsi).includes('MCP!(1)'));
+
+    // When activity is omitted (default balanced), alerts surfaces compacting; when activity is enabled (full), no duplicate.
+    const compactingBalanced = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: { ...richSession, compacting: true },
+      git: SAMPLE_GIT,
+      config: { preset: 'balanced' },
+    });
+    assert.ok(compactingBalanced.includes('compacting'));
+    assert.ok(compactingBalanced.includes('MCP!(1)'));
+    assert.ok(compactingBalanced.indexOf('compacting') < compactingBalanced.indexOf('git:(feat/hud*)'));
+
+    const compactingFull = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: { ...richSession, compacting: true },
+      git: SAMPLE_GIT,
+      config: { preset: 'full' },
+    });
+    assert.equal(compactingFull.split('compacting').length - 1, 1);
 
     // Priority-aware maxLineWidth drops low-priority chips first while protecting APPROVAL(1) and OSC 8 snapshot.
     const clamped = formatStatusLine(PREVIEW_PAYLOAD, {

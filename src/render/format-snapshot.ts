@@ -1,3 +1,4 @@
+import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
 import { formatCostLabel } from '../core/pricing.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
 import { sanitizeTerminalText } from '../core/terminal-text.ts';
@@ -118,6 +119,28 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
         : 'n/a';
     lines.push(`- **TTFT**: ${ttft}`);
     lines.push(`- **Throughput**: ${tps}`);
+    const dur = resolveExecutionDurationSummary(session, nowMs);
+    let durationLine = 'n/a';
+    if (dur.turnActive) {
+      if (dur.activeTurnMs !== null) {
+        durationLine =
+          dur.totalCompletedMs > 0
+            ? `active turn ${formatDurationMs(dur.activeTurnMs)} (session total ${formatDurationMs(dur.totalExecMs)} across ${String(dur.completedTurnCount + 1)} turns)`
+            : `active turn ${formatDurationMs(dur.activeTurnMs)}`;
+      } else if (dur.totalCompletedMs > 0) {
+        durationLine = `active turn (prior total ${formatDurationMs(dur.totalCompletedMs)} across ${String(dur.completedTurnCount)} turns)`;
+      } else {
+        durationLine = 'active turn';
+      }
+    } else if (dur.lastTurnMs !== null) {
+      durationLine =
+        dur.completedTurnCount > 1 && dur.totalCompletedMs > dur.lastTurnMs
+          ? `last turn ${formatDurationMs(dur.lastTurnMs)} (total ${formatDurationMs(dur.totalCompletedMs)} across ${String(dur.completedTurnCount)} turns)`
+          : `last turn ${formatDurationMs(dur.lastTurnMs)}`;
+    } else if (dur.totalCompletedMs > 0) {
+      durationLine = `total ${formatDurationMs(dur.totalCompletedMs)} (${String(dur.completedTurnCount)} turns)`;
+    }
+    lines.push(`- **Execution Duration**: ${durationLine}`);
 
     if (session.pendingApprovals.length > 0) {
       lines.push('', '## Pending Approvals', '');
@@ -132,12 +155,16 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
       lines.push('', `## Tools (${String(session.toolCallCount)} total)`, '');
       for (const tool of session.activeTools) {
         const tgt = cleanText(tool.target, '');
-        lines.push(`- [RUNNING] ${formatMarkdownCodeSpan(tool.name)}${tgt.length > 0 ? ` ${tgt}` : ''}`);
+        const durMs = computeElapsedMs(tool.startedAt, null, nowMs);
+        const durTag = durMs !== null ? ` (${formatDurationMs(durMs)})` : '';
+        lines.push(`- [RUNNING] ${formatMarkdownCodeSpan(tool.name)}${tgt.length > 0 ? ` ${tgt}` : ''}${durTag}`);
       }
       for (const tool of session.recentTools.slice(-10).reverse()) {
         const tgt = cleanText(tool.target, '');
+        const durMs = computeElapsedMs(tool.startedAt, tool.endedAt);
+        const durTag = durMs !== null ? ` (${formatDurationMs(durMs)})` : '';
         lines.push(
-          `- [${cleanText(tool.status).toUpperCase()}] ${formatMarkdownCodeSpan(tool.name)}${tgt.length > 0 ? ` ${tgt}` : ''}`,
+          `- [${cleanText(tool.status).toUpperCase()}] ${formatMarkdownCodeSpan(tool.name)}${tgt.length > 0 ? ` ${tgt}` : ''}${durTag}`,
         );
       }
     }
@@ -160,8 +187,11 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
     if (session.subagents.length > 0) {
       lines.push('', '## Subagents', '');
       for (const sub of session.subagents) {
+        const isSubActive = sub.status === 'running' || sub.status === 'spawned';
+        const durMs = computeElapsedMs(sub.startedAt, sub.endedAt, isSubActive ? nowMs : undefined);
+        const durPart = durMs !== null ? ` duration=${formatDurationMs(durMs)}` : '';
         lines.push(
-          `- ${formatMarkdownCodeSpan(sub.name)} [${cleanText(sub.status)}] model=${formatMarkdownCodeSpan(sub.model)} tokens=${fmtNum(sub.usage.totalTokens)}`,
+          `- ${formatMarkdownCodeSpan(sub.name)} [${cleanText(sub.status)}] model=${formatMarkdownCodeSpan(sub.model)} tokens=${fmtNum(sub.usage.totalTokens)}${durPart}`,
         );
       }
     }
@@ -177,8 +207,10 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
     if (session.backgroundTasks.length > 0) {
       lines.push('', '## Background Tasks', '');
       for (const task of session.backgroundTasks) {
+        const durMs = computeElapsedMs(task.startedAt, task.endedAt, task.status === 'running' ? nowMs : undefined);
+        const durTag = durMs !== null ? ` (${formatDurationMs(durMs)})` : '';
         lines.push(
-          `- ${formatMarkdownCodeSpan(task.taskId)} [${cleanText(task.status)}] ${cleanText(task.description)}`,
+          `- ${formatMarkdownCodeSpan(task.taskId)} [${cleanText(task.status)}] ${cleanText(task.description)}${durTag}`,
         );
       }
     }

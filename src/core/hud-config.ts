@@ -3,7 +3,7 @@ import { isFiniteNum, isPlainObject, stripUnsafeKeys } from './guards.ts';
 import { DEFAULT_USD_TO_CNY_RATE } from './pricing.ts';
 import { DEFAULT_QUOTA_CACHE_TTL_MS, MAX_QUOTA_CACHE_TTL_MS, MIN_QUOTA_CACHE_TTL_MS } from './quota.ts';
 
-export const HUD_PRESETS: readonly HudPreset[] = ['balanced', 'compact', 'minimal', 'perf'];
+export const HUD_PRESETS: readonly HudPreset[] = ['balanced', 'compact', 'minimal', 'perf', 'full'];
 export const WATCH_PRESETS: readonly WatchPreset[] = ['full', 'compact', 'swarm', 'minimal'];
 export const COST_CURRENCIES: readonly CostCurrency[] = ['usd', 'cny', 'both'];
 
@@ -11,19 +11,21 @@ export const ALL_HUD_SEGMENTS: readonly HudSegmentId[] = [
   'mode',
   'model',
   'thinking',
+  'alerts',
   'workspace',
   'git',
-  'cost',
-  'quota',
+  'duration',
+  'tps',
   'perf',
   'cache',
+  'quota',
+  'cost',
   'activity',
   'skills',
   'mcps',
   'rules',
   'agents',
   'todos',
-  'alerts',
   'context',
   'snapshot',
 ];
@@ -33,27 +35,58 @@ const WATCH_PRESET_SET: ReadonlySet<string> = new Set(WATCH_PRESETS);
 const CURRENCY_SET: ReadonlySet<string> = new Set(COST_CURRENCIES);
 const SEGMENT_SET: ReadonlySet<string> = new Set(ALL_HUD_SEGMENTS);
 
-// Default single-line presets omit `context` because Kimi Code CLI hardcodes context % on footer line 2.
+// Default single-line presets omit `context` because Kimi Code CLI hardcodes context % on footer line 2,
+// and keep `alerts` near the front (0 cols when healthy) so host right-edge truncation never hides blocking alerts.
 export const PRESET_SEGMENTS: Readonly<Record<HudPreset, readonly HudSegmentId[]>> = {
   balanced: [
     'mode',
     'model',
     'thinking',
+    'alerts',
     'workspace',
     'git',
+    'duration',
+    'tps',
+    'cache',
+    'quota',
+    'cost',
+    'snapshot',
+  ],
+  compact: ['mode', 'model', 'thinking', 'alerts', 'workspace', 'git', 'duration', 'quota', 'snapshot'],
+  minimal: ['mode', 'model', 'workspace', 'git'],
+  perf: [
+    'mode',
+    'model',
+    'thinking',
+    'alerts',
+    'workspace',
+    'git',
+    'duration',
+    'perf',
+    'cache',
     'cost',
     'quota',
+    'snapshot',
+  ],
+  full: [
+    'mode',
+    'model',
+    'thinking',
+    'alerts',
+    'workspace',
+    'git',
+    'duration',
+    'tps',
+    'cache',
+    'quota',
+    'cost',
     'activity',
     'skills',
     'mcps',
     'agents',
     'todos',
-    'alerts',
     'snapshot',
   ],
-  compact: ['mode', 'model', 'thinking', 'workspace', 'git', 'cost', 'quota', 'alerts', 'snapshot'],
-  minimal: ['mode', 'model', 'workspace', 'git'],
-  perf: ['mode', 'model', 'thinking', 'workspace', 'git', 'perf', 'cache', 'cost', 'quota', 'alerts', 'snapshot'],
 };
 
 export const DEFAULT_HUD_CONFIG: HudConfig = {

@@ -125,6 +125,10 @@ void describe('CLI end-to-end commands', () => {
       writeFileSync(tuiPath, 'theme = "dark"\n', 'utf8');
       assert.equal(runCliProc(['wire'], env).status, 0);
       assert.equal(runCliProc(['configure', '--preset', 'perf', '--currency', 'both'], env).status, 0);
+      assert.equal(runCliProc(['configure', '--preset', 'full', '--disable', 'todos'], env).status, 0);
+      assert.ok(readFileSync(cfgPath, 'utf8').includes('"preset": "full"'));
+      assert.equal(runCliProc(['configure', '--preset', 'compact', '--enable', 'tps'], env).status, 0);
+      assert.ok(readFileSync(cfgPath, 'utf8').includes('"tps"'));
       assert.equal(runCliProc(['configure', '--reset'], env).status, 0);
       assert.ok(readFileSync(cfgPath, 'utf8').includes('"preset": "balanced"'));
 
@@ -393,6 +397,19 @@ void describe('CLI end-to-end commands', () => {
       };
       assert.ok(enabledCfg.segments?.includes('context'));
       assert.ok(enabledCfg.disabledSegments.includes('git'));
+
+      // Enabling cache or duration on explicit custom segments preserves existing relative order.
+      writeFileSync(
+        path.join(kimiHome, 'hud-config.json'),
+        `${JSON.stringify({ version: 1, preset: 'balanced', segments: ['alerts', 'model', 'snapshot'] })}\n`,
+        'utf8',
+      );
+      assert.equal(runCliProc(['configure', '--enable', 'cache', '--enable', 'duration'], env).status, 0);
+      const preservedCfg = JSON.parse(readFileSync(path.join(kimiHome, 'hud-config.json'), 'utf8')) as {
+        segments?: string[];
+      };
+      assert.deepEqual(preservedCfg.segments, ['alerts', 'model', 'duration', 'cache', 'snapshot']);
+
       assert.equal(runCliProc(['configure', '--preset', 'perf'], env).status, 0);
       const perfCfg = JSON.parse(readFileSync(path.join(kimiHome, 'hud-config.json'), 'utf8')) as {
         preset: string;

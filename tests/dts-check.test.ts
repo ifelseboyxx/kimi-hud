@@ -32,8 +32,8 @@ void describe('dist declaration integrity', () => {
       writeFileSync(
         probePath,
         [
-          `import type { HudConfig, ProfileExportBundle, SessionMetrics } from '${indexDtsImport}';`,
-          `import { collectSessionMetrics, detectWindowsCmdQuoteHazard, formatStatusLine, isKimiHudStatusLineCommand, mergeRedactedConfigToml, mergeRedactedJsonConfig, PREVIEW_PAYLOAD, REDACTED_SENTINEL, runHudPipeline, validateProfileExportBundle } from '${indexDtsImport}';`,
+          `import type { ExecutionDurationSummary, HudConfig, ProfileExportBundle, SessionMetrics } from '${indexDtsImport}';`,
+          `import { collectSessionMetrics, detectWindowsCmdQuoteHazard, formatStatusLine, isKimiHudStatusLineCommand, mergeRedactedConfigToml, mergeRedactedJsonConfig, PREVIEW_PAYLOAD, REDACTED_SENTINEL, resolveExecutionDurationSummary, runHudPipeline, validateProfileExportBundle } from '${indexDtsImport}';`,
           'const cfg: Partial<HudConfig> = { preset: "balanced" };',
           'const line: string = formatStatusLine(PREVIEW_PAYLOAD, { config: cfg });',
           'const metrics: SessionMetrics | null = collectSessionMetrics({ kimiHome: "/tmp", sessionId: "s" });',
@@ -44,9 +44,29 @@ void describe('dist declaration integrity', () => {
           'const mergedToml: string = mergeRedactedConfigToml("", null);',
           'const mergedJson: string = mergeRedactedJsonConfig("{}", null);',
           'const bundle: ProfileExportBundle = validateProfileExportBundle({ schemaVersion: 1, exportedAt: "2026-01-01T00:00:00Z", files: {} });',
-          'void line; void metrics; void out; void owned; void hazard; void sentinel; void mergedToml; void mergedJson; void bundle;',
+          'const legacySession: SessionMetrics = { sessionId: "s", sessionDir: null, workDir: null, title: null, modelAlias: null, thinkingEffort: null, permissionMode: null, usage: { inputOther: 0, output: 0, inputCacheRead: 0, inputCacheCreation: 0, totalInput: 0, totalTokens: 0, cacheHitRate: null }, cost: null, perf: { lastTtftMs: null, avgTtftMs: null, lastThroughputTokPerSec: null, avgThroughputTokPerSec: null, lastTurnDurationMs: 1200, sampleCount: 0 }, contextTokens: null, compacting: false, turnActive: false, retryingAttempt: null, lastError: null, swarmMode: false, towerMode: false, activeTools: [], recentTools: [], toolCallCount: 0, skills: [], mcps: [], agentsMdFiles: [], subagents: [], todos: { total: 0, done: 0, inProgress: 0, pending: 0, activeTitle: null, items: [] }, pendingApprovals: [], backgroundTasks: [], wireFilesScanned: 0, updatedAt: null };',
+          'const durSummary: ExecutionDurationSummary = resolveExecutionDurationSummary(legacySession, 1796038500000);',
+          'const legacyOut: string = formatStatusLine(PREVIEW_PAYLOAD, { session: legacySession });',
+          'void line; void metrics; void out; void owned; void hazard; void sentinel; void mergedToml; void mergedJson; void bundle; void durSummary; void legacyOut;',
         ].join('\n'),
         'utf8',
+      );
+      // Verify dist/index.d.mts itself resolves every exported/imported type without --skipLibCheck.
+      execFileSync(
+        process.execPath,
+        [
+          TSC_JS,
+          '--noEmit',
+          '--strict',
+          '--module',
+          'NodeNext',
+          '--moduleResolution',
+          'NodeNext',
+          '--skipLibCheck',
+          'false',
+          path.join(ROOT_DIR, 'dist', 'index.d.mts'),
+        ],
+        { cwd: ROOT_DIR, encoding: 'utf8', stdio: 'pipe', windowsHide: true },
       );
       execFileSync(
         process.execPath,

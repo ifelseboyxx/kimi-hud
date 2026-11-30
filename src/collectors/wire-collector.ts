@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants as fsConstants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import path from 'node:path';
 
+import { sanitizeTimestampMs } from '../core/duration.ts';
 import { lstatIfPresentSync, readFileStrictUtf8Sync } from '../core/fs-utils.ts';
-import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from '../core/guards.ts';
+import { isPlainObject, nonEmptyStr, stripUnsafeKeys } from '../core/guards.ts';
 import { resolveWireCachePath } from '../core/paths.ts';
 import { applyWireRecord, createEmptyWireState, finalizeSessionMetrics } from '../core/wire-aggregator.ts';
 import { MAX_DESCRIPTION_LEN, parseTaskStatus } from '../core/wire-extractors.ts';
@@ -231,16 +232,38 @@ function overlayBackgroundTaskFiles(sessionDir: string, state: WireAccumulatorSt
     if (!isPlainObject(parsed)) continue;
     const clean = stripUnsafeKeys(parsed);
     const taskId = nonEmptyStr(clean.taskId ?? clean.id) ?? entry.name.replace(/\.json$/, '');
-    if (state.backgroundTasks[taskId] === undefined) {
+    const fileStatus = parseTaskStatus(clean.status, 'running');
+    const fileStart = sanitizeTimestampMs(clean.startedAt);
+    const fileEnd = sanitizeTimestampMs(clean.endedAt);
+    const prev = state.backgroundTasks[taskId];
+    if (prev === undefined) {
       state.backgroundTasks[taskId] = {
         taskId,
         description: nonEmptyStr(clean.description ?? clean.command)?.slice(0, MAX_DESCRIPTION_LEN) ?? taskId,
         kind: nonEmptyStr(clean.kind) ?? 'task',
-        status: parseTaskStatus(clean.status, 'running'),
-        startedAt: isFiniteNum(clean.startedAt) ? clean.startedAt : null,
-        endedAt: isFiniteNum(clean.endedAt) ? clean.endedAt : null,
+        status: fileStatus,
+        startedAt: fileStart,
+        endedAt: fileStatus === 'running' ? null : fileEnd,
       };
+      continue;
     }
+
+    const prevTerminal = prev.status !== 'running';
+    const fileTerminal = fileStatus !== 'running';
+    // Never regress a terminal wire task back to running; allow terminal task files to complete or backfill endedAt.
+    if (prevTerminal && !fileTerminal) continue;
+    const prevTime = prev.endedAt ?? prev.startedAt;
+    const fileTime = fileEnd ?? fileStart;
+    if (prevTerminal && fileTerminal && prevTime !== null && fileTime !== null && fileTime < prevTime) continue;
+
+    state.backgroundTasks[taskId] = {
+      ...prev,
+      description:
+        prev.description || nonEmptyStr(clean.description ?? clean.command)?.slice(0, MAX_DESCRIPTION_LEN) || taskId,
+      status: fileTerminal ? fileStatus : prev.status,
+      startedAt: prev.startedAt ?? fileStart,
+      endedAt: fileTerminal ? (fileEnd ?? prev.endedAt) : prev.endedAt,
+    };
   }
 }
 

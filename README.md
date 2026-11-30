@@ -26,10 +26,10 @@ Because Kimi Code CLI's `[status_line].command` currently replaces **line 1 only
 
 ## What you see
 
-Inside Kimi Code CLI, `kimi-hud` renders line 1 above Kimi Code's built-in line 2 (default presets omit `context` on line 1 to avoid duplicating line 2):
+Inside Kimi Code CLI, `kimi-hud` renders line 1 above Kimi Code's built-in line 2. Because Kimi Code CLI right-truncates line 1 without passing terminal width, the default `balanced` preset stays intentionally restrained — prioritizing high-frequency signals not already shown in the TUI, placing `alerts` near the front (0 columns when healthy), and keeping full details one click away in `snapshot`, `inspect`, `watch`, or `--preset full`:
 
 ```text
- auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ~$0.185 | 5h 73%(2h14m) · 7d 74%(4d6h) | ▸ Edit(wire-collector.ts) | skill:ask-matt | mcp:2 | agents:1/2 | ◐ todo:2/4 | snapshot
+ auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ◐ 1m24s | 86tok/s | cache 87% | 5h 73%(2h14m) · 7d 74%(4d6h) | ~$0.185 | snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 
@@ -42,32 +42,33 @@ For full multi-row diagnostics side-by-side in a split pane, run `kimi-hud watch
  Git      main (dirty) | S:1 M:1 ?:0 | +48 -12 | ^1 v0
  Quota    5h: 73% left (2h14m) | 7d: 74% left (4d6h)
  Cost     ~$0.185 / ¥1.34 | total:148.0k (in:18.0k cache:120.0k/87% out:10.0k)
- Perf     TTFT 410ms (avg 430ms) | 86 tok/s | turn:active
+ Perf     TTFT 410ms (avg 430ms) | 86 tok/s (avg 78) | turn:active (1m24s) | exec 18m37s
  Tools (6)
-   ▸ Edit wire-collector.ts
-   ✓ Read format-statusline.ts
+   ▸ Edit wire-collector.ts (4.2s)
+   ✓ Read format-statusline.ts (180ms)
  Agents (2)
-   ◐ coder [running] 24.5k tok
-   ✓ reviewer [completed] 12.1k tok
+   ◐ coder [running] 24.5k tok · 1m12s
+   ✓ reviewer [completed] 12.1k tok · 42s
  Todos (2/4)
    ◐ Verify status_line rollback guards
 ```
 
 - **Identity & Mode (`mode`, `model`, `thinking`)** — permission/runtime badges (`auto`, `yolo`, `plan`, `swarm`, `tower`), active model alias, and thinking effort (`low` / `medium` / `high` / `xhigh` / `max`)
 - **Workspace & Git (`workspace`, `git`)** — repo folder plus cached non-locking Git status (`git:(branch*)`, `+N -M` tracked diff lines, `+N^-Mv` ahead/behind, neutralizing repo-local hooks/filters/textconv and disabling partial-clone lazy fetches)
-- **Cost, Quota & Perf (`cost`, `quota`, `perf`, `cache`)** — 100% offline USD / CNY session cost (`~` when estimated), live **5h rolling & 7d weekly plan quota** (`5h 73%(2h14m) · 7d 74%(4d6h)` with color thresholds and stale dimming, backed by async cached `/coding/v1/usages`), plus TTFT, streaming throughput (`tok/s`), and cache hit ratio
-- **Live Activity, Capabilities & Snapshot (`activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, `alerts`, `snapshot`)** — running tools, most-recently-activated skill (`skill:ask-matt` glowing cyan while active, calm dim when settled), connected MCP health (`mcp:2` calm, `mcp:1/2!` bold red on failure with zero duplicate alert noise), optional `AGENTS.md:N` rules count, subagent/swarm counts, todo progress, approval/retry alerts, and a digest-gated clickable OSC 8 `snapshot` link opening the local `0o600` Markdown snapshot
+- **Duration, Speed, Cache, Quota & Cost (`duration`, `tps`, `perf`, `cache`, `quota`, `cost`)** — live **execution duration** (`◐ 1m24s` ticking while a turn runs, `✓ 31s` / `! 1h09m` after completion, plus cumulative turn duration and per-tool / per-subagent timings in `inspect`, `watch`, and snapshots), compact streaming speed (`tps` → `86tok/s` in daily default, or `perf` → `TTFT 410ms 86tok/s` with automatic dedup when both are active), cache hit ratio (`cache 87%`, highlighted green at `>= 50%`), live **5h rolling & 7d weekly plan quota** (`5h 73%(2h14m) · 7d 74%(4d6h)` with color thresholds and stale dimming, backed by async cached `/coding/v1/usages`), and 100% offline USD / CNY session cost (`~` when estimated)
+- **Front-Protected Alerts, Optional Activity Chips & Snapshot (`alerts`, `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, `snapshot`)** — `alerts` sits near the front at 0 columns when healthy and surfaces `APPROVAL(N)`, `retry#N`, plus automatic `MCP!(N)` / `compacting` warnings whenever `mcps` / `activity` are omitted; opt into `activity` (running tools with elapsed time once `>= 1s`), `skills` (`skill:ask-matt`), `mcps` (`mcp:2` / `mcp:1/2!`), `rules` (`AGENTS.md:N`), `agents`, and `todos` individually via `--enable` or all at once via `--preset full`, plus a digest-gated clickable OSC 8 `snapshot` link opening the local `0o600` Markdown snapshot
 
 ### Single-line presets
 
 | Preset | Default Inline Segments | Best For |
 | :--- | :--- | :--- |
-| `balanced` *(default)* | `mode`, `model`, `thinking`, `workspace`, `git`, `cost`, `quota`, `activity`, `skills`, `mcps`, `agents`, `todos`, `alerts`, `snapshot` | Daily coding with full single-line signal |
-| `compact` | `mode`, `model`, `thinking`, `workspace`, `git`, `cost`, `quota`, `alerts`, `snapshot` | Narrower terminals without activity/perf rows |
-| `minimal` | `mode`, `model`, `workspace`, `git` | Clean minimal footer bar |
-| `perf` | `mode`, `model`, `thinking`, `workspace`, `git`, `perf`, `cache`, `cost`, `quota`, `alerts`, `snapshot` | Throughput, TTFT, cache hit, cost, and quota focus |
+| `balanced` *(default)* | `mode`, `model`, `thinking`, `alerts`, `workspace`, `git`, `duration`, `tps`, `cache`, `quota`, `cost`, `snapshot` | Restrained daily coding (~115–140 cols); high-frequency core signals & front-protected alerts |
+| `compact` | `mode`, `model`, `thinking`, `alerts`, `workspace`, `git`, `duration`, `quota`, `snapshot` | Narrower split panes (~85–105 cols) |
+| `minimal` | `mode`, `model`, `workspace`, `git` | Minimal footer bar (skips `wire.jsonl` scanning) |
+| `perf` | `mode`, `model`, `thinking`, `alerts`, `workspace`, `git`, `duration`, `perf`, `cache`, `cost`, `quota`, `snapshot` | Latency & throughput debugging (`TTFT` + `tok/s` + cache + cost + quota) |
+| `full` | `mode`, `model`, `thinking`, `alerts`, `workspace`, `git`, `duration`, `tps`, `cache`, `quota`, `cost`, `activity`, `skills`, `mcps`, `agents`, `todos`, `snapshot` | Ultrawide terminals wanting every activity/capability chip inline |
 
-Companion `watch` pane supports `full` *(default)*, `compact`, `swarm`, and `minimal` multi-row layouts with automatic TTY width compaction.
+Companion `watch` pane supports `full` *(default)*, `compact`, `swarm`, and `minimal` multi-row layouts with automatic TTY width compaction (all layouts preserve `Cost` cache stats and `Perf` turn/cumulative durations; `full`, `compact`, and `swarm` also surface tool, subagent, and background-task timings).
 
 ## Install
 
@@ -180,12 +181,12 @@ kimi-hud configure -i
 # Inspect effective configuration
 kimi-hud configure --show
 
-# Switch single-line or watch preset, currency (usd | cny | both), and offline FX rate
-kimi-hud configure --preset perf --watch-preset full
-kimi-hud configure --currency both --rate 7.25
+# Switch single-line preset (balanced | compact | minimal | perf | full), watch preset, currency, and offline FX rate
+kimi-hud configure --preset full --watch-preset full
+kimi-hud configure --preset perf --currency both --rate 7.25
 
-# Enable or disable individual segments
-kimi-hud configure --enable context --disable perf
+# Enable or disable individual segments (e.g. show tools inline or hide cost)
+kimi-hud configure --enable activity --disable cost
 
 # Control 5h/7d plan quota polling (on by default; set off for strict 100% offline mode) and TTL (30..3600s)
 kimi-hud configure --quota off
@@ -205,9 +206,9 @@ Settings live in `~/.kimi-code/hud-config.json` (respects `KIMI_CODE_HOME`).
 
 | Key | Type / Values | Default | Description |
 | :--- | :--- | :---: | :--- |
-| `preset` | `balanced` \| `compact` \| `minimal` \| `perf` | `balanced` | Single-line statusline density preset. |
+| `preset` | `balanced` \| `compact` \| `minimal` \| `perf` \| `full` | `balanced` | Single-line statusline density preset. |
 | `watchPreset` | `full` \| `compact` \| `swarm` \| `minimal` | `full` | Default multi-line layout for `kimi-hud watch`. |
-| `segments` | Ordered array of `mode`, `model`, `thinking`, `workspace`, `git`, `cost`, `quota`, `perf`, `cache`, `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, `alerts`, `context`, `snapshot` | `balanced` segments | Explicit inline segment list and order (`context` omitted by default because Kimi Code renders it on line 2; `rules` shows `AGENTS.md:N` when enabled). |
+| `segments` | Ordered array of `mode`, `model`, `thinking`, `alerts`, `workspace`, `git`, `duration`, `tps`, `perf`, `cache`, `quota`, `cost`, `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, `context`, `snapshot` | `balanced` segments | Explicit inline segment list and order (`context` omitted by default because Kimi Code renders it on line 2; `tps` auto-deduplicates when `perf` is also active; `rules` shows `AGENTS.md:N` when enabled). |
 | `disabledSegments` | Array of segment IDs | `[]` | Segments excluded from the active preset (`--disable` / `--enable`). |
 | `costCurrency` | `usd` \| `cny` \| `both` | `usd` | 100% offline session cost currency format. |
 | `usdToCnyRate` | number `0.01..100` | `7.25` | Offline USD-to-CNY conversion rate shared across HUD, OSC 8 snapshot, inspector, and watch pane. |

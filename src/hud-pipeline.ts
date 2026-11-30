@@ -15,12 +15,15 @@ const HUD_TOTAL_BUDGET_MS = 180;
 const HUD_GIT_TIMEOUT_MS = 120;
 const HUD_SNAPSHOT_RESERVE_MS = 25;
 const HUD_SNAPSHOT_GRACE_MS = 40;
+const HUD_SNAPSHOT_TIME_BUCKET_MS = 15_000;
 const MAX_STDIN_BYTES = 128 * 1024;
 
 const SESSION_SEGMENTS: ReadonlySet<HudSegmentId> = new Set([
   'mode',
   'thinking',
   'cost',
+  'duration',
+  'tps',
   'perf',
   'cache',
   'activity',
@@ -138,6 +141,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
       })
     : null;
 
+  const renderNowMs = options.nowMs ?? Date.now();
   let snapshotUrl: string | undefined;
   if (
     needsSnapshot &&
@@ -145,12 +149,14 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
     (session !== null || git !== null || quota !== null)
   ) {
     const snapshotKey = payload.sessionId.trim() || payload.cwd.trim() || 'default';
+    const snapshotNowMs = Math.floor(renderNowMs / HUD_SNAPSHOT_TIME_BUCKET_MS) * HUD_SNAPSHOT_TIME_BUCKET_MS;
     const markdown = formatSessionSnapshotMarkdown({
       payload,
       session,
       git,
       quota,
       currency: config.costCurrency,
+      nowMs: snapshotNowMs,
     });
     snapshotUrl = writeSnapshotIfChanged(kimiHome, snapshotKey, markdown)?.fileUrl;
   }
@@ -162,6 +168,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
     git,
     quota,
     snapshotUrl,
+    nowMs: renderNowMs,
   });
 }
 

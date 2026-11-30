@@ -1,4 +1,4 @@
-import type { CollectGitOptions, CollectSessionOptions, CostCurrency, CostEstimate, DiscoveredSession, FinalizeSessionOptions, GitRepoStatus, HudConfig, HudPipelineOptions, HudSegmentId, InspectorRenderInput, InspectorRenderOptions, KimiStatusLinePayload, ProfileExportBundle, QuotaSnapshot, QuotaWindowSnapshot, RenderStatusLineOptions, SessionIndexRecord, SessionMetrics, SnapshotRenderInput, TerminalTarget, TokenUsageSummary, TomlValidationResult, WatchRenderOptions, WireAccumulatorState, WriteSnapshotResult } from "./types.mjs";
+import type { CollectGitOptions, CollectSessionOptions, CostCurrency, CostEstimate, DiscoveredSession, ExecutionDurationSummary, FinalizeSessionOptions, GitRepoStatus, HudConfig, HudPipelineOptions, HudSegmentId, InspectorRenderInput, InspectorRenderOptions, KimiStatusLinePayload, ProfileExportBundle, QuotaSnapshot, QuotaWindowSnapshot, RenderStatusLineOptions, SessionIndexRecord, SessionMetrics, SnapshotRenderInput, TerminalTarget, TokenUsageSummary, TomlValidationResult, WatchRenderOptions, WireAccumulatorState, WriteSnapshotResult } from "./types.mjs";
 export declare function collectGitStatus(options: CollectGitOptions): GitRepoStatus | null;
 export declare function findSessionRecordById(kimiHome: string, sessionId: string, allowCacheWrite?: boolean): SessionIndexRecord | null;
 export declare function listRecentSessions(kimiHome: string, options?: {
@@ -9,6 +9,13 @@ export declare function listRecentSessions(kimiHome: string, options?: {
 }): readonly DiscoveredSession[];
 export declare function writeSnapshotIfChanged(kimiHome: string, sessionKey: string, markdownContent: string): WriteSnapshotResult | null;
 export declare function collectSessionMetrics(options: CollectSessionOptions): SessionMetrics | null;
+export declare function computeElapsedMs(startedAt: number | null, endedAt: number | null, nowMs?: number): number | null;
+export declare function formatDurationMs(durationMs: number): string;
+export declare const MAX_SAFE_TIMESTAMP_MS: number;
+export declare const MAX_SINGLE_DURATION_MS: number;
+export declare function resolveExecutionDurationSummary(session: SessionMetrics, nowMs: number): ExecutionDurationSummary;
+export declare function sanitizeDurationMs(raw: unknown): number | null;
+export declare function sanitizeTimestampMs(raw: unknown): number | null;
 export declare const DEFAULT_HUD_CONFIG: HudConfig;
 export declare function normalizeHudConfig(raw: unknown): HudConfig;
 export declare function resolveEffectiveSegments(config: HudConfig, includeContext?: boolean): readonly HudSegmentId[];

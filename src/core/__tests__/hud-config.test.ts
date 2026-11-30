@@ -8,9 +8,26 @@ import { loadHudConfigReadOnly, loadHudConfigStrict, saveHudConfigStrict } from 
 import { DEFAULT_HUD_CONFIG, normalizeHudConfig, resolveEffectiveSegments } from '../hud-config.ts';
 
 void describe('hud-config', () => {
-  void it('omits context segment in default presets and adds it only when explicitly requested', () => {
-    const defaultSegs = resolveEffectiveSegments(DEFAULT_HUD_CONFIG);
-    assert.equal(defaultSegs.includes('context'), false);
+  void it('keeps balanced preset restrained with front-placed alerts and supports full preset + tps segment', () => {
+    const balancedSegs = resolveEffectiveSegments(DEFAULT_HUD_CONFIG);
+    assert.equal(balancedSegs.includes('context'), false);
+    assert.ok(balancedSegs.indexOf('alerts') < balancedSegs.indexOf('workspace'));
+    assert.ok(balancedSegs.includes('duration'));
+    assert.ok(balancedSegs.includes('tps'));
+    assert.ok(balancedSegs.includes('cache'));
+    assert.ok(balancedSegs.includes('quota'));
+    assert.ok(balancedSegs.includes('cost'));
+    for (const omitted of ['activity', 'skills', 'mcps', 'rules', 'agents', 'todos', 'perf'] as const) {
+      assert.equal(balancedSegs.includes(omitted), false, `balanced should omit ${omitted}`);
+    }
+
+    const fullSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'full' });
+    for (const expected of ['activity', 'skills', 'mcps', 'agents', 'todos', 'tps', 'cache'] as const) {
+      assert.equal(fullSegs.includes(expected), true, `full should include ${expected}`);
+    }
+
+    const minimalSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'minimal' });
+    assert.deepEqual(minimalSegs, ['mode', 'model', 'workspace', 'git']);
 
     const withContext = resolveEffectiveSegments(DEFAULT_HUD_CONFIG, true);
     assert.equal(withContext.includes('context'), true);
@@ -39,6 +56,11 @@ void describe('hud-config', () => {
     const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-strict-'));
     try {
       const cfgPath = path.join(tmpDir, 'hud-config.json');
+      writeFileSync(cfgPath, '{"version":1,"preset":"full","segments":["mode","model","tps","cache"]}\n', 'utf8');
+      const fullLoaded = loadHudConfigStrict(cfgPath);
+      assert.equal(fullLoaded.config.preset, 'full');
+      assert.deepEqual(fullLoaded.config.segments, ['mode', 'model', 'tps', 'cache']);
+
       writeFileSync(cfgPath, '{"version":1,"preset":"perf","quotaPolling":false}\n', 'utf8');
       assert.equal(loadHudConfigStrict(cfgPath).config.preset, 'perf');
 

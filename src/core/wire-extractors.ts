@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   BackgroundTaskInfo,
   MutableTokenBucket,
@@ -6,11 +8,14 @@ import type {
   TokenUsageSummary,
   WireAccumulatorState,
 } from '../types.ts';
+import { sanitizeTimestampMs } from './duration.ts';
 import { isFiniteNum, isPlainObject, nonEmptyStr, nonNegInt, stripUnsafeKeys } from './guards.ts';
 
 export const MAX_TOOL_TARGET_LEN: number = 80;
 export const MAX_DESCRIPTION_LEN: number = 120;
 export const MAX_ERROR_TEXT_LEN: number = 160;
+export const MAX_BOUNDED_ID_LEN: number = 128;
+const MAX_SEEN_PERF_IDS = 200;
 const MAX_RECENT_TOOLS = 30;
 const MAX_SEEN_TOOL_IDS = 500;
 
@@ -225,23 +230,48 @@ export function mergeSubagentRecord(
   };
 }
 
+function rememberBoundedId(list: string[], id: string, limit: number): boolean {
+  if (list.includes(id)) return false;
+  list.push(id);
+  if (list.length > limit) {
+    list.splice(0, list.length - limit);
+  }
+  return true;
+}
+
+export function normalizeBoundedId(raw: unknown): string | null {
+  const str = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : (nonEmptyStr(raw) ?? null);
+  if (str === null) return null;
+  if (str.length <= MAX_BOUNDED_ID_LEN) return str;
+  const digest = createHash('sha256').update(str).digest('hex').slice(0, 32);
+  return `h:${digest}`;
+}
+
 export function recordPerfSample(
   state: WireAccumulatorState,
   ttftMs: unknown,
   streamDurationMs: unknown,
   outputTokens: number,
+  messageId?: string,
 ): void {
+  const boundedMsgId = messageId !== undefined ? normalizeBoundedId(messageId) : null;
   if (isFiniteNum(ttftMs) && ttftMs >= 0 && ttftMs <= 600_000) {
-    state.lastTtftMs = ttftMs;
-    state.ttftSumMs += ttftMs;
-    state.ttftCount += 1;
+    const ttftSeen = (state.seenPerfTtftMessageIds ??= []);
+    if (boundedMsgId === null || rememberBoundedId(ttftSeen, boundedMsgId, MAX_SEEN_PERF_IDS)) {
+      state.lastTtftMs = ttftMs;
+      state.ttftSumMs += ttftMs;
+      state.ttftCount += 1;
+    }
   }
   if (isFiniteNum(streamDurationMs) && streamDurationMs > 0 && outputTokens > 0) {
     const tokPerSec = outputTokens / (streamDurationMs / 1000);
     if (Number.isFinite(tokPerSec) && tokPerSec > 0 && tokPerSec < 100_000) {
-      state.lastThroughputTokPerSec = tokPerSec;
-      state.throughputSum += tokPerSec;
-      state.throughputCount += 1;
+      const tpsSeen = (state.seenPerfThroughputMessageIds ??= []);
+      if (boundedMsgId === null || rememberBoundedId(tpsSeen, boundedMsgId, MAX_SEEN_PERF_IDS)) {
+        state.lastThroughputTokPerSec = tokPerSec;
+        state.throughputSum += tokPerSec;
+        state.throughputCount += 1;
+      }
     }
   }
 }
@@ -356,7 +386,9 @@ export function applyTaskRecord(
   const taskId = nonEmptyStr(info.taskId);
   if (taskId === undefined) return;
   const prev = state.backgroundTasks[taskId];
-  const eventTime = isFiniteNum(info.endedAt) ? info.endedAt : isFiniteNum(info.startedAt) ? info.startedAt : time;
+  const safeInfoStart = sanitizeTimestampMs(info.startedAt);
+  const safeInfoEnd = sanitizeTimestampMs(info.endedAt);
+  const eventTime = safeInfoEnd ?? safeInfoStart ?? time;
   const prevTime = prev !== undefined ? (prev.endedAt ?? prev.startedAt) : null;
   if (prev !== undefined && prevTime !== null && eventTime !== null && eventTime < prevTime) {
     return;
@@ -371,7 +403,7 @@ export function applyTaskRecord(
     description: nonEmptyStr(info.description)?.slice(0, MAX_DESCRIPTION_LEN) ?? prev?.description ?? taskId,
     kind: nonEmptyStr(info.kind) ?? prev?.kind ?? 'task',
     status,
-    startedAt: isFiniteNum(info.startedAt) ? info.startedAt : (prev?.startedAt ?? time),
-    endedAt: isFiniteNum(info.endedAt) ? info.endedAt : type === 'task.terminated' ? time : null,
+    startedAt: safeInfoStart ?? prev?.startedAt ?? time,
+    endedAt: safeInfoEnd ?? (type === 'task.terminated' ? time : null),
   };
 }

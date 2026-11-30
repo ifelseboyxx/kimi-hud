@@ -239,4 +239,215 @@ void describe('wire-aggregator', () => {
     const metrics = finalizeSessionMetrics(state, { sessionId: 'ses-rules' });
     assert.deepEqual(metrics.agentsMdFiles, ['/home/.kimi-code/AGENTS.md', '/repo/AGENTS.md']);
   });
+
+  void it('tracks active turnStartedAt, cumulative turn durations, and derived fallback duration', () => {
+    const state = createEmptyWireState();
+    const t0 = 1_796_038_367_000;
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 0, time: t0 + 1_000 });
+    applyWireRecord(state, {
+      type: 'context.append_loop_event',
+      agentId: 'main',
+      event: { type: 'step.begin' },
+      time: t0 + 5_000,
+    });
+    // Subsequent step.begin inside the same turn must keep the original turnStartedAt.
+    const midTurn = finalizeSessionMetrics(state, { sessionId: 'ses-dur' });
+    assert.equal(midTurn.turnActive, true);
+    assert.equal(midTurn.turnStartedAt, t0 + 1_000);
+
+    // Subagent turn events must never affect main turn timing.
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'sub-1', time: t0 + 6_000 }, 'sub-1');
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'sub-1', durationMs: 99_000, time: t0 + 7_000 }, 'sub-1');
+    assert.equal(state.turnActive, true);
+    assert.equal(state.turnStartedAt, t0 + 1_000);
+    assert.equal(state.turnCount, 0);
+
+    // Explicit durationMs on turn.ended is recorded and accumulated; second turn derives from time - turnStartedAt.
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 0, durationMs: 12_400, time: t0 + 13_400 });
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 1, time: t0 + 20_000 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 1, time: t0 + 28_500 });
+
+    const done = finalizeSessionMetrics(state, { sessionId: 'ses-dur' });
+    assert.equal(done.turnActive, false);
+    assert.equal(done.turnStartedAt, null);
+    assert.equal(done.lastTurnOutcome, 'completed');
+    assert.equal(done.perf.lastTurnDurationMs, 8_500);
+    assert.equal(done.perf.totalTurnDurationMs, 20_900);
+    assert.equal(done.perf.turnCount, 2);
+  });
+
+  void it('deduplicates cancel-then-ended across mixed IDs, missing IDs, and late out-of-order ended events', () => {
+    const t0 = 1_796_038_367_000;
+
+    // Mixed IDs: prompt(id=7) -> cancel(no id) -> ended(no id) must stay 1 turn with authoritative duration.
+    const mixed = createEmptyWireState();
+    applyWireRecord(mixed, { type: 'turn.prompt', agentId: 'main', turnId: 7, time: t0 });
+    applyWireRecord(mixed, { type: 'turn.cancel', agentId: 'main', time: t0 + 3_000 });
+    applyWireRecord(mixed, { type: 'turn.ended', agentId: 'main', durationMs: 3_100, time: t0 + 3_100 });
+    const mixedMetrics = finalizeSessionMetrics(mixed, { sessionId: 'ses-mixed' });
+    assert.equal(mixedMetrics.perf.turnCount, 1);
+    assert.equal(mixedMetrics.perf.totalTurnDurationMs, 3_100);
+    assert.equal(mixedMetrics.perf.lastTurnDurationMs, 3_100);
+    assert.equal(mixedMetrics.lastTurnOutcome, 'cancelled');
+
+    // Late ended(id=7) arriving AFTER prompt(id=8) must correct turn 7 without closing active turn 8.
+    const late = createEmptyWireState();
+    applyWireRecord(late, { type: 'turn.prompt', agentId: 'main', turnId: 7, time: t0 });
+    applyWireRecord(late, { type: 'turn.cancel', agentId: 'main', turnId: 7, time: t0 + 4_200 });
+    applyWireRecord(late, { type: 'turn.prompt', agentId: 'main', turnId: 8, time: t0 + 5_000 });
+    applyWireRecord(late, {
+      type: 'turn.ended',
+      agentId: 'main',
+      turnId: 7,
+      reason: 'cancelled',
+      durationMs: 4_205,
+      time: t0 + 5_100,
+    });
+    const lateMetrics = finalizeSessionMetrics(late, { sessionId: 'ses-late' });
+    assert.equal(lateMetrics.turnActive, true);
+    assert.equal(lateMetrics.turnStartedAt, t0 + 5_000);
+    assert.equal(lateMetrics.perf.turnCount, 1);
+    assert.equal(lateMetrics.perf.totalTurnDurationMs, 4_205);
+  });
+
+  void it('clears lastTurnDurationMs when a newer failed turn lacks valid duration while preserving cumulative total', () => {
+    const t0 = 1_796_038_367_000;
+    const state = createEmptyWireState();
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 1, time: t0 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 1, durationMs: 4_000, time: t0 + 4_000 });
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 2 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 2, reason: 'error' });
+
+    const metrics = finalizeSessionMetrics(state, { sessionId: 'ses-clear-last' });
+    assert.equal(metrics.lastTurnOutcome, 'failed');
+    assert.equal(metrics.lastError, null);
+    assert.equal(metrics.perf.lastTurnDurationMs, null);
+    assert.equal(metrics.perf.totalTurnDurationMs, 4_000);
+    assert.equal(metrics.perf.turnCount, 2);
+  });
+
+  void it('preserves earliest turnStartedAt across repeated start events of the same active turn', () => {
+    const t0 = 1_796_038_367_000;
+    const state = createEmptyWireState();
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 1, time: t0 });
+    applyWireRecord(state, { type: 'agent.turn.started', agentId: 'main', turnId: 1 });
+    applyWireRecord(state, { type: 'agent.turn.started', agentId: 'main', time: t0 + 500 });
+    assert.equal(state.turnStartedAt, t0);
+    assert.equal(state.activeTurnId, '1');
+
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 1, time: t0 + 3_500 });
+    const metrics = finalizeSessionMetrics(state, { sessionId: 'ses-start-merge' });
+    assert.equal(metrics.perf.lastTurnDurationMs, 3_500);
+  });
+
+  void it('deduplicates dual-path perf samples per messageId while keeping complementary fields', () => {
+    const t0 = 1_796_038_367_000;
+    const state = createEmptyWireState();
+    applyWireRecord(state, {
+      type: 'context.append_loop_event',
+      agentId: 'main',
+      event: {
+        type: 'step.end',
+        messageId: 'm1',
+        llmFirstTokenLatencyMs: 300,
+        llmStreamDurationMs: 1_000,
+        usage: { inputOther: 100, output: 100, inputCacheRead: 0, inputCacheCreation: 0 },
+      },
+      time: t0,
+    });
+    applyWireRecord(state, {
+      type: 'context.append_message',
+      agentId: 'main',
+      message: {
+        id: 'm1',
+        role: 'assistant',
+        usage: { inputOther: 100, output: 100, inputCacheRead: 0, inputCacheCreation: 0 },
+        llmTiming: { llmFirstTokenLatencyMs: 300, llmStreamDurationMs: 1_000 },
+      },
+      time: t0 + 10,
+    });
+    applyWireRecord(state, {
+      type: 'context.append_loop_event',
+      agentId: 'main',
+      event: { type: 'step.end', messageId: 'm2', llmFirstTokenLatencyMs: 500 },
+      time: t0 + 100,
+    });
+    applyWireRecord(state, {
+      type: 'context.append_message',
+      agentId: 'main',
+      message: {
+        id: 'm2',
+        role: 'assistant',
+        usage: { inputOther: 100, output: 20, inputCacheRead: 0, inputCacheCreation: 0 },
+        llmTiming: { llmStreamDurationMs: 1_000 },
+      },
+      time: t0 + 110,
+    });
+
+    const metrics = finalizeSessionMetrics(state, { sessionId: 'ses-perf-dedup' });
+    assert.equal(metrics.perf.sampleCount, 2);
+    assert.equal(metrics.perf.avgTtftMs, 400);
+    assert.equal(metrics.perf.avgThroughputTokPerSec, 60);
+  });
+
+  void it('guards safe integer bounds, unsafe timestamps, huge turnIds, and atomic replacement near MAX_SAFE_INTEGER', () => {
+    const state = createEmptyWireState();
+    const t0 = 1_796_038_367_000;
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 1, time: t0 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 1, durationMs: 1_500, time: t0 + 1_500 });
+    assert.equal(state.totalTurnDurationMs, 1_500);
+
+    applyWireRecord(state, {
+      type: 'turn.ended',
+      agentId: 'main',
+      turnId: 2,
+      durationMs: Number.MAX_VALUE,
+      time: t0 + 2_000,
+    });
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 3, time: 1e20 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 3, time: 1e20 });
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: 4, time: 1_000 });
+    applyWireRecord(state, { type: 'turn.ended', agentId: 'main', turnId: 4, time: t0 + 4_000 });
+
+    const hugeId = 'x'.repeat(200_000);
+    applyWireRecord(state, { type: 'turn.prompt', agentId: 'main', turnId: hugeId, time: t0 + 5_000 });
+    assert.ok((state.activeTurnId?.length ?? 0) <= 128);
+    applyWireRecord(state, { type: 'turn.cancel', agentId: 'main', turnId: hugeId, time: t0 + 7_000 });
+    applyWireRecord(state, {
+      type: 'turn.ended',
+      agentId: 'main',
+      turnId: hugeId,
+      durationMs: 2_500,
+      time: t0 + 7_500,
+    });
+    assert.equal(state.totalTurnDurationMs, 4_000);
+    assert.equal(state.lastTurnDurationMs, 2_500);
+
+    const nearMax = createEmptyWireState();
+    nearMax.totalTurnDurationMs = Number.MAX_SAFE_INTEGER;
+    nearMax.turnCount = 2;
+    nearMax.lastClosedTurnId = '9';
+    nearMax.lastClosedTurnDurationMs = 100;
+    nearMax.lastTurnDurationMs = 100;
+    applyWireRecord(nearMax, { type: 'turn.ended', agentId: 'main', turnId: '9', durationMs: 200, time: t0 + 8_000 });
+    assert.equal(nearMax.totalTurnDurationMs, Number.MAX_SAFE_INTEGER);
+    assert.equal(nearMax.lastClosedTurnDurationMs, 100);
+  });
+
+  void it('falls back to llmServerDecodeMs when llmStreamDurationMs is absent on step.end', () => {
+    const state = createEmptyWireState();
+    applyWireRecord(state, {
+      type: 'context.append_loop_event',
+      agentId: 'main',
+      event: {
+        type: 'step.end',
+        llmFirstTokenLatencyMs: 500,
+        llmServerDecodeMs: 2_000,
+        usage: { inputOther: 100, output: 120, inputCacheRead: 900, inputCacheCreation: 0 },
+      },
+      time: 1_796_038_400_000,
+    });
+    const metrics = finalizeSessionMetrics(state, { sessionId: 'ses-decode' });
+    assert.equal(metrics.perf.lastThroughputTokPerSec, 60);
+  });
 });

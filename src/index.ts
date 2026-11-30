@@ -2,6 +2,15 @@ export { collectGitStatus } from './collectors/git-collector.ts';
 export { findSessionRecordById, listRecentSessions } from './collectors/session-index.ts';
 export { writeSnapshotIfChanged } from './collectors/snapshot-writer.ts';
 export { collectSessionMetrics } from './collectors/wire-collector.ts';
+export {
+  computeElapsedMs,
+  formatDurationMs,
+  MAX_SAFE_TIMESTAMP_MS,
+  MAX_SINGLE_DURATION_MS,
+  resolveExecutionDurationSummary,
+  sanitizeDurationMs,
+  sanitizeTimestampMs,
+} from './core/duration.ts';
 export { DEFAULT_HUD_CONFIG, normalizeHudConfig, resolveEffectiveSegments } from './core/hud-config.ts';
 export { loadHudConfigReadOnly, loadHudConfigStrict, saveHudConfigStrict } from './core/hud-config-io.ts';
 export { resolveHudConfigPath, resolveKimiHome, resolveTuiConfigPath } from './core/paths.ts';

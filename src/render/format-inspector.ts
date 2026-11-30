@@ -1,3 +1,4 @@
+import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
 import { formatWorkspaceLabel } from '../core/paths.ts';
 import { formatCostLabel } from '../core/pricing.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
@@ -9,7 +10,7 @@ import type {
   QuotaSnapshot,
   WatchRenderOptions,
 } from '../types.ts';
-import { bold, cyan, dim, green, magenta, red, truncateAnsi, yellow } from './ansi.ts';
+import { bold, cyan, dim, green, magenta, red, truncateAnsi, visibleWidth, yellow } from './ansi.ts';
 
 function fmtCompactNum(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -122,20 +123,63 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
   if (want('cost') && session !== null) {
     const cachePct =
       session.usage.cacheHitRate !== null ? `${String(Math.round(session.usage.cacheHitRate * 100))}%` : 'n/a';
+    const cacheWritePart =
+      session.usage.inputCacheCreation > 0 ? ` cw:${fmtCompactNum(session.usage.inputCacheCreation)}` : '';
     const costText =
       session.cost !== null ? yellow(formatCostLabel(session.cost, currency), color) : dim('$0.00', color);
-    lines.push(
-      `${bold('Cost', color)}     ${costText} | total:${fmtCompactNum(session.usage.totalTokens)} (in:${fmtCompactNum(session.usage.inputOther)} cache:${fmtCompactNum(session.usage.inputCacheRead)}/${cachePct} out:${fmtCompactNum(session.usage.output)})`,
-    );
+    const tokensPart = `total:${fmtCompactNum(session.usage.totalTokens)} (in:${fmtCompactNum(session.usage.inputOther)} cache:${fmtCompactNum(session.usage.inputCacheRead)}/${cachePct}${cacheWritePart} out:${fmtCompactNum(session.usage.output)})`;
+    const singleCostLine = `${bold('Cost', color)}     ${costText} | ${tokensPart}`;
+    if (columns > 0 && visibleWidth(singleCostLine) > columns) {
+      lines.push(`${bold('Cost', color)}     ${costText}`);
+      if (visibleWidth(`         ${tokensPart}`) <= columns) {
+        lines.push(`         ${tokensPart}`);
+      } else if (visibleWidth(`  ${tokensPart}`) <= columns) {
+        lines.push(`  ${tokensPart}`);
+      } else {
+        lines.push(
+          `  total:${fmtCompactNum(session.usage.totalTokens)} (in:${fmtCompactNum(session.usage.inputOther)} out:${fmtCompactNum(session.usage.output)})`,
+        );
+        lines.push(`  cache:${fmtCompactNum(session.usage.inputCacheRead)}/${cachePct}${cacheWritePart}`);
+      }
+    } else {
+      lines.push(singleCostLine);
+    }
   }
 
   if (want('perf') && session !== null) {
-    const ttft = session.perf.lastTtftMs !== null ? `${String(Math.round(session.perf.lastTtftMs))}ms` : 'n/a';
-    const avgTtft = session.perf.avgTtftMs !== null ? `${String(session.perf.avgTtftMs)}ms` : 'n/a';
-    const tps =
+    const ttft = session.perf.lastTtftMs !== null ? formatDurationMs(session.perf.lastTtftMs) : 'n/a';
+    const avgTtft = session.perf.avgTtftMs !== null ? formatDurationMs(session.perf.avgTtftMs) : 'n/a';
+    const tpsShort =
       session.perf.lastThroughputTokPerSec !== null ? `${String(session.perf.lastThroughputTokPerSec)} tok/s` : 'n/a';
-    const stateTag = session.turnActive ? cyan('turn:active', color) : dim('turn:idle', color);
-    lines.push(`${bold('Perf', color)}     TTFT ${ttft} (avg ${avgTtft}) | ${tps} | ${stateTag}`);
+    const tps =
+      session.perf.lastThroughputTokPerSec !== null && session.perf.avgThroughputTokPerSec !== null
+        ? `${tpsShort} (avg ${String(session.perf.avgThroughputTokPerSec)})`
+        : tpsShort;
+    const dur = resolveExecutionDurationSummary(session, nowMs);
+    const stateTag = dur.turnActive
+      ? cyan(dur.activeTurnMs !== null ? `turn:active (${formatDurationMs(dur.activeTurnMs)})` : 'turn:active', color)
+      : dur.lastTurnMs !== null
+        ? dim(`turn:idle (last ${formatDurationMs(dur.lastTurnMs)})`, color)
+        : dim('turn:idle', color);
+    const showTotalExec =
+      dur.totalExecMs > 0 &&
+      ((dur.turnActive && dur.totalCompletedMs > 0) ||
+        (!dur.turnActive && (dur.lastTurnMs === null || dur.totalExecMs > dur.lastTurnMs)));
+    const turnSuffix = !dur.turnActive && dur.completedTurnCount > 1 ? ` (${String(dur.completedTurnCount)}t)` : '';
+    const execTag = showTotalExec ? ` | ${dim(`exec ${formatDurationMs(dur.totalExecMs)}${turnSuffix}`, color)}` : '';
+    const fullMetricsPart = `TTFT ${ttft} (avg ${avgTtft}) | ${tps}`;
+    const compactMetricsPart = `TTFT ${ttft} | ${tpsShort}`;
+    const turnPart = `${stateTag}${execTag}`;
+    const singlePerfLine = `${bold('Perf', color)}     ${fullMetricsPart} | ${turnPart}`;
+    if (columns > 0 && visibleWidth(singlePerfLine) > columns) {
+      const chosenMetrics =
+        visibleWidth(`${bold('Perf', color)}     ${fullMetricsPart}`) <= columns ? fullMetricsPart : compactMetricsPart;
+      lines.push(`${bold('Perf', color)}     ${chosenMetrics}`);
+      const subIndent = visibleWidth(`         ${turnPart}`) <= columns ? '         ' : '  ';
+      lines.push(`${subIndent}${turnPart}`);
+    } else {
+      lines.push(singlePerfLine);
+    }
   }
 
   if (
@@ -147,14 +191,30 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
     if (session.activeTools.length === 0 && session.recentTools.length === 0) {
       lines.push(dim('  (none)', color));
     } else {
+      const formatToolRow = (glyph: string, name: string, target: string, durMs: number | null): string => {
+        const cleanName = sanitizeTerminalText(name);
+        const targetText = sanitizeTerminalText(target);
+        const durPlain = durMs !== null ? ` (${formatDurationMs(durMs)})` : '';
+        let displayTarget = targetText;
+        if (columns > 0 && targetText.length > 0 && durPlain.length > 0) {
+          const prefixWidth = 4 + visibleWidth(cleanName);
+          const budget = columns - prefixWidth - durPlain.length - 1;
+          if (budget >= 6 && visibleWidth(targetText) > budget) {
+            displayTarget = truncateAnsi(targetText, budget);
+          }
+        }
+        const targetPart = displayTarget.length > 0 ? ` ${dim(displayTarget, color)}` : '';
+        const durPart = durPlain.length > 0 ? dim(durPlain, color) : '';
+        return `  ${glyph} ${cleanName}${targetPart}${durPart}`;
+      };
       for (const tool of session.activeTools) {
         lines.push(
-          `  ${cyan('▸', color)} ${sanitizeTerminalText(tool.name)} ${dim(sanitizeTerminalText(tool.target), color)}`,
+          formatToolRow(cyan('▸', color), tool.name, tool.target, computeElapsedMs(tool.startedAt, null, nowMs)),
         );
       }
       for (const tool of session.recentTools.slice(-6).reverse()) {
         const glyph = tool.status === 'error' ? red('!', color) : green('✓', color);
-        lines.push(`  ${glyph} ${sanitizeTerminalText(tool.name)} ${dim(sanitizeTerminalText(tool.target), color)}`);
+        lines.push(formatToolRow(glyph, tool.name, tool.target, computeElapsedMs(tool.startedAt, tool.endedAt)));
       }
     }
   }
@@ -193,10 +253,59 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
             : sub.status === 'failed'
               ? red('!', color)
               : green('✓', color);
-        lines.push(
-          `  ${glyph} ${sanitizeTerminalText(sub.name)} [${sub.status}] ${dim(`${fmtCompactNum(sub.usage.totalTokens)} tok`, color)}`,
-        );
+        const isSubActive = sub.status === 'running' || sub.status === 'spawned';
+        const durMs = computeElapsedMs(sub.startedAt, sub.endedAt, isSubActive ? nowMs : undefined);
+        const meta =
+          durMs !== null
+            ? `${fmtCompactNum(sub.usage.totalTokens)} tok · ${formatDurationMs(durMs)}`
+            : `${fmtCompactNum(sub.usage.totalTokens)} tok`;
+        const cleanName = sanitizeTerminalText(sub.name);
+        const suffixPlain = ` [${sub.status}] ${meta}`;
+        let displayName = cleanName;
+        if (columns > 0) {
+          const budget = columns - 4 - visibleWidth(suffixPlain);
+          if (budget >= 4 && visibleWidth(cleanName) > budget) {
+            displayName = truncateAnsi(cleanName, budget);
+          }
+        }
+        lines.push(`  ${glyph} ${displayName} [${sub.status}] ${dim(meta, color)}`);
       }
+    }
+  }
+
+  if ((want('tools') || showAll) && session !== null && session.backgroundTasks.length > 0) {
+    lines.push(bold(`Tasks (${String(session.backgroundTasks.length)})`, color));
+    const orderedTasks = [...session.backgroundTasks].sort((a, b) => {
+      const aRun = a.status === 'running' ? 0 : 1;
+      const bRun = b.status === 'running' ? 0 : 1;
+      if (aRun !== bRun) return aRun - bRun;
+      const aTime = a.endedAt ?? a.startedAt ?? -1;
+      const bTime = b.endedAt ?? b.startedAt ?? -1;
+      return bTime - aTime || a.taskId.localeCompare(b.taskId);
+    });
+    for (const task of orderedTasks.slice(0, 6)) {
+      const isTaskActive = task.status === 'running';
+      const glyph = isTaskActive
+        ? cyan('▸', color)
+        : task.status === 'failed'
+          ? red('!', color)
+          : task.status === 'cancelled'
+            ? dim('×', color)
+            : green('✓', color);
+      const label = sanitizeTerminalText(task.description || task.taskId);
+      const statusTag = `[${task.status}]`;
+      const durMs = computeElapsedMs(task.startedAt, task.endedAt, isTaskActive ? nowMs : undefined);
+      const durPlain = durMs !== null ? ` (${formatDurationMs(durMs)})` : '';
+      let displayLabel = label;
+      if (columns > 0 && label.length > 0 && durPlain.length > 0) {
+        const prefixWidth = 4 + statusTag.length + 1;
+        const budget = columns - prefixWidth - durPlain.length;
+        if (budget >= 6 && visibleWidth(label) > budget) {
+          displayLabel = truncateAnsi(label, budget);
+        }
+      }
+      const durPart = durPlain.length > 0 ? dim(durPlain, color) : '';
+      lines.push(`  ${glyph} ${statusTag} ${displayLabel}${durPart}`);
     }
   }
 
@@ -246,7 +355,7 @@ export function formatWatchPane(input: InspectorRenderInput, options: WatchRende
       columns,
       currency,
       compactEmpty: true,
-      sections: ['context', 'quota', 'git', 'cost'],
+      sections: ['context', 'quota', 'git', 'cost', 'perf'],
     });
   }
   if (preset === 'swarm') {
@@ -255,7 +364,7 @@ export function formatWatchPane(input: InspectorRenderInput, options: WatchRende
       columns,
       currency,
       compactEmpty: true,
-      sections: ['context', 'quota', 'agents', 'tools', 'cost', 'todos'],
+      sections: ['context', 'quota', 'perf', 'agents', 'tools', 'cost', 'todos'],
     });
   }
   if (preset === 'compact' || columns < 76) {
@@ -264,7 +373,7 @@ export function formatWatchPane(input: InspectorRenderInput, options: WatchRende
       columns,
       currency,
       compactEmpty: true,
-      sections: ['context', 'quota', 'git', 'cost', 'perf', 'skills', 'mcps', 'tools', 'todos'],
+      sections: ['context', 'quota', 'git', 'cost', 'perf', 'skills', 'mcps', 'agents', 'tools', 'todos'],
     });
   }
   return formatInspectorReport(input, { color, columns, currency, compactEmpty: true });

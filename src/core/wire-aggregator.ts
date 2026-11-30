@@ -10,6 +10,7 @@ import type {
   ToolActivityEntry,
   WireAccumulatorState,
 } from '../types.ts';
+import { sanitizeTimestampMs } from './duration.ts';
 import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from './guards.ts';
 import { DEFAULT_USD_TO_CNY_RATE, estimateUsageCost } from './pricing.ts';
 import {
@@ -21,6 +22,7 @@ import {
   extractToolTarget,
   MAX_ERROR_TEXT_LEN,
   mergeSubagentRecord,
+  normalizeBoundedId,
   parseTodoList,
   parseUsageBucket,
   recordPerfSample,
@@ -29,6 +31,7 @@ import {
   recordToolStart,
   toTokenSummary,
 } from './wire-extractors.ts';
+import { applyTurnStartRecord, applyTurnTerminalRecord } from './wire-turns.ts';
 
 const MAX_SEEN_OBSERVED_IDS = 200;
 const MAX_AGENTS_MD_FILES = 20;
@@ -44,6 +47,8 @@ export function createEmptyWireState(): WireAccumulatorState {
     mainReportedUsage: emptyBucket(),
     mainObservedUsage: emptyBucket(),
     seenObservedMessageIds: [],
+    seenPerfTtftMessageIds: [],
+    seenPerfThroughputMessageIds: [],
     agentWireUsage: Object.create(null) as Record<string, MutableTokenBucket>,
     ttftSumMs: 0,
     ttftCount: 0,
@@ -52,9 +57,17 @@ export function createEmptyWireState(): WireAccumulatorState {
     throughputCount: 0,
     lastThroughputTokPerSec: null,
     lastTurnDurationMs: null,
+    totalTurnDurationMs: 0,
+    turnCount: 0,
     contextTokens: null,
     compacting: false,
     turnActive: false,
+    turnStartedAt: null,
+    lastTurnOutcome: null,
+    activeTurnId: null,
+    lastClosedTurnId: null,
+    lastClosedTurnDurationMs: null,
+    lastClosedWasCancel: false,
     retryingAttempt: null,
     lastError: null,
     swarmMode: false,
@@ -80,10 +93,13 @@ function addMainObservedUsage(
   messageId: string | undefined,
 ): void {
   if (messageId !== undefined) {
-    if (state.seenObservedMessageIds.includes(messageId)) return;
-    state.seenObservedMessageIds.push(messageId);
-    if (state.seenObservedMessageIds.length > MAX_SEEN_OBSERVED_IDS) {
-      state.seenObservedMessageIds.splice(0, state.seenObservedMessageIds.length - MAX_SEEN_OBSERVED_IDS);
+    const bounded = normalizeBoundedId(messageId);
+    if (bounded !== null) {
+      if (state.seenObservedMessageIds.includes(bounded)) return;
+      state.seenObservedMessageIds.push(bounded);
+      if (state.seenObservedMessageIds.length > MAX_SEEN_OBSERVED_IDS) {
+        state.seenObservedMessageIds.splice(0, state.seenObservedMessageIds.length - MAX_SEEN_OBSERVED_IDS);
+      }
     }
   }
   addBucket(state.mainObservedUsage, usage);
@@ -96,6 +112,9 @@ function applyLoopEvent(state: WireAccumulatorState, rawEvent: unknown, agentId:
   if (evType === 'step.begin') {
     // Only main agent events mutate main turnActive/retrying state so cold & incremental scans stay identical.
     if (agentId === 'main') {
+      if (!state.turnActive || (state.turnStartedAt ?? null) === null) {
+        state.turnStartedAt = time ?? state.turnStartedAt ?? null;
+      }
       state.turnActive = true;
       state.retryingAttempt = null;
     }
@@ -110,8 +129,15 @@ function applyLoopEvent(state: WireAccumulatorState, rawEvent: unknown, agentId:
   } else if (evType === 'step.end') {
     const usage = parseUsageBucket(ev.usage);
     if (agentId === 'main') {
-      if (usage !== null) addMainObservedUsage(state, usage, nonEmptyStr(ev.messageId));
-      recordPerfSample(state, ev.llmFirstTokenLatencyMs, ev.llmStreamDurationMs, usage?.output ?? 0);
+      const msgId = nonEmptyStr(ev.messageId);
+      if (usage !== null) addMainObservedUsage(state, usage, msgId);
+      recordPerfSample(
+        state,
+        ev.llmFirstTokenLatencyMs,
+        ev.llmStreamDurationMs ?? ev.llmServerDecodeMs,
+        usage?.output ?? 0,
+        msgId,
+      );
     }
   }
 }
@@ -143,7 +169,8 @@ function applyContextMessage(
   }
   const usage = parseUsageBucket(msg.usage);
   if (agentId === 'main') {
-    if (usage !== null) addMainObservedUsage(state, usage, nonEmptyStr(msg.id));
+    const msgId = nonEmptyStr(msg.id);
+    if (usage !== null) addMainObservedUsage(state, usage, msgId);
     if (isPlainObject(msg.llmTiming)) {
       const timing = stripUnsafeKeys(msg.llmTiming);
       recordPerfSample(
@@ -151,6 +178,7 @@ function applyContextMessage(
         timing.llmFirstTokenLatencyMs,
         timing.llmStreamDurationMs ?? msg.durationMs,
         usage?.output ?? 0,
+        msgId,
       );
     }
   }
@@ -163,7 +191,7 @@ export function applyWireRecord(state: WireAccumulatorState, rawRecord: unknown,
   if (type === undefined || type === 'metadata') return;
 
   const agentId = nonEmptyStr(rec.agentId) ?? defaultAgentId;
-  const time = isFiniteNum(rec.time) && rec.time > 0 ? rec.time : null;
+  const time = sanitizeTimestampMs(rec.time);
   if (time !== null && (state.updatedAt === null || time > state.updatedAt)) state.updatedAt = time;
 
   switch (type) {
@@ -289,11 +317,7 @@ export function applyWireRecord(state: WireAccumulatorState, rawRecord: unknown,
       return;
     case 'turn.prompt':
     case 'agent.turn.started':
-      if (agentId === 'main') {
-        state.turnActive = true;
-        state.retryingAttempt = null;
-        state.lastError = null;
-      }
+      if (agentId === 'main') applyTurnStartRecord(state, rec, time);
       return;
     case 'turn.step.retrying':
       if (agentId === 'main') {
@@ -307,16 +331,9 @@ export function applyWireRecord(state: WireAccumulatorState, rawRecord: unknown,
       return;
     case 'turn.ended':
     case 'agent.turn.ended':
-    case 'turn.cancel': {
-      if (agentId !== 'main') return;
-      state.turnActive = false;
-      state.retryingAttempt = null;
-      if (isFiniteNum(rec.durationMs) && rec.durationMs >= 0) state.lastTurnDurationMs = rec.durationMs;
-      const err = extractErrorMessage(rec.error);
-      if (err !== undefined) state.lastError = err.slice(0, MAX_ERROR_TEXT_LEN);
-      else if (type !== 'turn.cancel' && rec.outcome !== 'error' && rec.reason !== 'error') state.lastError = null;
+    case 'turn.cancel':
+      if (agentId === 'main') applyTurnTerminalRecord(state, type, rec, time);
       return;
-    }
     default:
       return;
   }
@@ -378,11 +395,15 @@ export function finalizeSessionMetrics(state: WireAccumulatorState, options: Fin
       avgThroughputTokPerSec:
         state.throughputCount > 0 ? Math.round((state.throughputSum / state.throughputCount) * 10) / 10 : null,
       lastTurnDurationMs: state.lastTurnDurationMs,
+      totalTurnDurationMs: state.totalTurnDurationMs ?? 0,
+      turnCount: state.turnCount ?? 0,
       sampleCount: Math.max(state.ttftCount, state.throughputCount),
     },
     contextTokens: state.contextTokens,
     compacting: state.compacting,
     turnActive: state.turnActive,
+    turnStartedAt: state.turnStartedAt ?? null,
+    lastTurnOutcome: state.lastTurnOutcome ?? null,
     retryingAttempt: state.retryingAttempt,
     lastError: state.lastError,
     swarmMode: state.swarmMode,

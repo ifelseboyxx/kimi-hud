@@ -60,9 +60,10 @@ node "<PLUGIN_ROOT>/dist/cli.mjs" --keybindings all
 node "<PLUGIN_ROOT>/dist/cli.mjs" watch --preset compact
 node "<PLUGIN_ROOT>/dist/cli.mjs" watch --pane
 
-# Interactive TUI configurator or flag-based configuration
+# Interactive TUI configurator or flag-based configuration (presets: balanced | compact | minimal | perf | full)
 node "<PLUGIN_ROOT>/dist/cli.mjs" configure -i
-node "<PLUGIN_ROOT>/dist/cli.mjs" configure --preset perf --currency both --rate 7.25 --quota on --quota-ttl 120
+node "<PLUGIN_ROOT>/dist/cli.mjs" configure --preset balanced --currency both --rate 7.25 --quota on --quota-ttl 120
+node "<PLUGIN_ROOT>/dist/cli.mjs" configure --preset full
 node "<PLUGIN_ROOT>/dist/cli.mjs" refresh-quota --force
 
 # Sanitized cross-machine profile migration (never touches credentials/)

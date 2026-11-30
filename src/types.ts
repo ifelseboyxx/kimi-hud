@@ -28,7 +28,7 @@ export interface KimiStatusLinePayload {
   readonly quota?: QuotaSnapshot | null;
 }
 
-export type HudPreset = 'balanced' | 'compact' | 'minimal' | 'perf';
+export type HudPreset = 'balanced' | 'compact' | 'minimal' | 'perf' | 'full';
 
 export type WatchPreset = 'full' | 'compact' | 'swarm' | 'minimal';
 
@@ -38,19 +38,21 @@ export type HudSegmentId =
   | 'mode'
   | 'model'
   | 'thinking'
+  | 'alerts'
   | 'workspace'
   | 'git'
-  | 'cost'
-  | 'quota'
+  | 'duration'
+  | 'tps'
   | 'perf'
   | 'cache'
+  | 'quota'
+  | 'cost'
   | 'activity'
   | 'skills'
   | 'mcps'
   | 'rules'
   | 'agents'
   | 'todos'
-  | 'alerts'
   | 'context'
   | 'snapshot';
 
@@ -87,12 +89,25 @@ export interface CostEstimate {
   readonly estimated: boolean;
 }
 
+export type TurnOutcome = 'completed' | 'failed' | 'cancelled';
+
+export interface ExecutionDurationSummary {
+  readonly turnActive: boolean;
+  readonly activeTurnMs: number | null;
+  readonly lastTurnMs: number | null;
+  readonly totalCompletedMs: number;
+  readonly totalExecMs: number;
+  readonly completedTurnCount: number;
+}
+
 export interface PerformanceMetrics {
   readonly lastTtftMs: number | null;
   readonly avgTtftMs: number | null;
   readonly lastThroughputTokPerSec: number | null;
   readonly avgThroughputTokPerSec: number | null;
   readonly lastTurnDurationMs: number | null;
+  readonly totalTurnDurationMs?: number;
+  readonly turnCount?: number;
   readonly sampleCount: number;
 }
 
@@ -180,6 +195,8 @@ export interface SessionMetrics {
   readonly contextTokens: number | null;
   readonly compacting: boolean;
   readonly turnActive: boolean;
+  readonly turnStartedAt?: number | null;
+  readonly lastTurnOutcome?: TurnOutcome | null;
   readonly retryingAttempt: number | null;
   readonly lastError: string | null;
   readonly swarmMode: boolean;
@@ -342,6 +359,8 @@ export interface WireAccumulatorState {
   mainReportedUsage: MutableTokenBucket;
   mainObservedUsage: MutableTokenBucket;
   seenObservedMessageIds: string[];
+  seenPerfTtftMessageIds?: string[];
+  seenPerfThroughputMessageIds?: string[];
   agentWireUsage: Record<string, MutableTokenBucket>;
   ttftSumMs: number;
   ttftCount: number;
@@ -350,9 +369,17 @@ export interface WireAccumulatorState {
   throughputCount: number;
   lastThroughputTokPerSec: number | null;
   lastTurnDurationMs: number | null;
+  totalTurnDurationMs?: number;
+  turnCount?: number;
   contextTokens: number | null;
   compacting: boolean;
   turnActive: boolean;
+  turnStartedAt?: number | null;
+  lastTurnOutcome?: TurnOutcome | null;
+  activeTurnId?: string | null;
+  lastClosedTurnId?: string | null;
+  lastClosedTurnDurationMs?: number | null;
+  lastClosedWasCancel?: boolean;
   retryingAttempt: number | null;
   lastError: string | null;
   swarmMode: boolean;
@@ -386,6 +413,7 @@ export interface HudPipelineOptions {
   readonly kimiHome?: string;
   readonly color?: boolean;
   readonly allowCacheWrite?: boolean;
+  readonly nowMs?: number;
 }
 
 export interface SnapshotRenderInput {

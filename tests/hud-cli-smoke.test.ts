@@ -96,6 +96,23 @@ void describe('dist bundles smoke tests', () => {
             agentsMdFiles: { '/repo/AGENTS.md': 'h1' },
             time: 104,
           }),
+          JSON.stringify({
+            type: 'context.append_loop_event',
+            agentId: 'main',
+            event: {
+              type: 'step.end',
+              llmFirstTokenLatencyMs: 420,
+              llmStreamDurationMs: 2_000,
+              usage: { inputOther: 50_000, output: 120, inputCacheRead: 100_000, inputCacheCreation: 0 },
+            },
+            time: 104,
+          }),
+          JSON.stringify({
+            type: 'turn.ended',
+            agentId: 'main',
+            durationMs: 12_400,
+            time: 105,
+          }),
         ].join('\n') + '\n',
         'utf8',
       );
@@ -124,9 +141,38 @@ void describe('dist bundles smoke tests', () => {
       assert.equal(lines.length, 1);
       assert.ok(out.includes('high'));
       assert.ok(out.includes('feat-hud*'));
-      assert.ok(out.includes('skill:ask-matt'));
-      assert.ok(out.includes('mcp:1'));
+      assert.ok(out.includes('✓ 12s'));
+      assert.ok(out.includes('60tok/s'));
+      assert.ok(out.includes('cache 67%'));
       assert.ok(out.includes('\x1b]8;;file:///'));
+      // Default balanced preset stays restrained: omits healthy skills, mcps, and verbose TTFT.
+      assert.equal(out.includes('skill:ask-matt'), false);
+      assert.equal(out.includes('mcp:1'), false);
+      assert.equal(out.includes('TTFT 420ms'), false);
+
+      // Full preset retains all single-line chips on the same session.
+      writeFileSync(path.join(kimiHome, 'hud-config.json'), '{"version":1,"preset":"full"}\n', 'utf8');
+      const fullOut = execFileSync(process.execPath, [HUD_DIST], {
+        input: payload,
+        encoding: 'utf8',
+        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
+        timeout: 5_000,
+      });
+      assert.ok(fullOut.includes('skill:ask-matt'));
+      assert.ok(fullOut.includes('mcp:1'));
+      assert.ok(fullOut.includes('✓ 12s'));
+      assert.ok(fullOut.includes('60tok/s'));
+
+      // Perf preset includes TTFT alongside throughput without duplicating tok/s.
+      writeFileSync(path.join(kimiHome, 'hud-config.json'), '{"version":1,"preset":"perf"}\n', 'utf8');
+      const perfOut = execFileSync(process.execPath, [HUD_DIST], {
+        input: payload,
+        encoding: 'utf8',
+        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
+        timeout: 5_000,
+      });
+      assert.ok(perfOut.includes('TTFT 420ms 60tok/s'));
+      assert.equal(perfOut.split('60tok/s').length - 1, 1);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
