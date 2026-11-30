@@ -257,7 +257,7 @@ function requestUsagesJson(
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: 'application/json',
-          'User-Agent': 'kimi-hud/0.1.0',
+          'User-Agent': 'kimi-hud/0.1.1',
         },
       },
       (res) => {
