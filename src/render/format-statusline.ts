@@ -16,6 +16,11 @@ import { bold, cyan, dim, formatOsc8Link, green, magenta, red, truncateAnsi, vis
 
 const MAX_SKILL_LABEL_LEN = 18;
 const MAX_TOOL_TARGET_LABEL_LEN = 22;
+const COMPACT_K_UNIT = 1_000;
+const COMPACT_M_UNIT = 1_000_000;
+const COMPACT_TENTHS_PER_UNIT = 10;
+const COMPACT_ONE_DECIMAL_MAX_TENTHS = 99;
+const COMPACT_WHOLE_MAX = 999;
 
 interface RenderedSegment {
   readonly text: string;
@@ -107,6 +112,27 @@ function formatModeBadge(
   return tags.length > 0 ? tags.join(' ') : null;
 }
 
+function formatCompactLineCount(count: number): string {
+  if (count < COMPACT_K_UNIT) return String(count);
+
+  const tenthsK = Math.round(count / (COMPACT_K_UNIT / COMPACT_TENTHS_PER_UNIT));
+  if (tenthsK <= COMPACT_ONE_DECIMAL_MAX_TENTHS) {
+    return `${(tenthsK / COMPACT_TENTHS_PER_UNIT).toFixed(1)}k`;
+  }
+
+  const wholeK = Math.round(count / COMPACT_K_UNIT);
+  if (wholeK <= COMPACT_WHOLE_MAX) {
+    return `${String(wholeK)}k`;
+  }
+
+  const tenthsM = Math.round(count / (COMPACT_M_UNIT / COMPACT_TENTHS_PER_UNIT));
+  if (tenthsM <= COMPACT_ONE_DECIMAL_MAX_TENTHS) {
+    return `${(tenthsM / COMPACT_TENTHS_PER_UNIT).toFixed(1)}M`;
+  }
+
+  return `${String(Math.round(count / COMPACT_M_UNIT))}M`;
+}
+
 function formatGitSegment(
   payloadBranch: string | null,
   git: GitRepoStatus | null | undefined,
@@ -125,10 +151,12 @@ function formatGitSegment(
   const parts: string[] = [green(`git:(${headLabel}${dirtyMark})`, color)];
 
   if (git !== null && git !== undefined) {
-    if (git.addedLines > 0 || git.deletedLines > 0) {
+    const addedLines = Number.isFinite(git.addedLines) ? Math.floor(git.addedLines) : 0;
+    const deletedLines = Number.isFinite(git.deletedLines) ? Math.floor(git.deletedLines) : 0;
+    if (addedLines > 0 || deletedLines > 0) {
       const diffParts: string[] = [];
-      if (git.addedLines > 0) diffParts.push(green(`+${String(git.addedLines)}`, color));
-      if (git.deletedLines > 0) diffParts.push(red(`-${String(git.deletedLines)}`, color));
+      if (addedLines > 0) diffParts.push(green(`+${formatCompactLineCount(addedLines)}`, color));
+      if (deletedLines > 0) diffParts.push(red(`-${formatCompactLineCount(deletedLines)}`, color));
       parts.push(diffParts.join(' '));
     }
     if (git.ahead > 0 || git.behind > 0) {

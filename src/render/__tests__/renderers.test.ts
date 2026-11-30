@@ -324,6 +324,43 @@ void describe('pure renderers', () => {
     assert.ok(errMd.includes('**Last Error**: Rate limit exceeded'));
   });
 
+  void it('compacts large git diff line counts on statusline across k and M thresholds', () => {
+    const renderGit = (addedLines: number, deletedLines: number): string =>
+      formatStatusLine(PREVIEW_PAYLOAD, {
+        color: false,
+        git: { ...SAMPLE_GIT, ahead: 0, behind: 0, addedLines, deletedLines },
+        config: { preset: 'minimal', segments: ['git'] },
+      });
+
+    assert.equal(renderGit(999, 12), 'git:(feat/hud*) +999 -12');
+    assert.equal(renderGit(1_000, 3_549), 'git:(feat/hud*) +1.0k -3.5k');
+    assert.equal(renderGit(9_949, 9_950), 'git:(feat/hud*) +9.9k -10k');
+    assert.equal(renderGit(20_249, 13_445), 'git:(feat/hud*) +20k -13k');
+    assert.equal(renderGit(999_499, 999_500), 'git:(feat/hud*) +999k -1.0M');
+    assert.equal(renderGit(1_240_000, 9_949_999), 'git:(feat/hud*) +1.2M -9.9M');
+    assert.equal(renderGit(9_950_000, 12_345_678), 'git:(feat/hud*) +10M -12M');
+    assert.equal(renderGit(999.9, 0), 'git:(feat/hud*) +999');
+    assert.equal(renderGit(0, 0), 'git:(feat/hud*)');
+    assert.equal(renderGit(Number.POSITIVE_INFINITY, Number.NaN), 'git:(feat/hud*)');
+  });
+
+  void it('keeps exact git diff line counts in inspector and markdown snapshot', () => {
+    const largeGit: GitRepoStatus = { ...SAMPLE_GIT, addedLines: 20_249, deletedLines: 13_445 };
+
+    const inspect = formatInspectorReport(
+      { session: SAMPLE_SESSION, git: largeGit, cwd: PREVIEW_PAYLOAD.cwd },
+      { color: false, sections: ['git'] },
+    );
+    assert.ok(inspect.includes('+20249 -13445'));
+
+    const md = formatSessionSnapshotMarkdown({
+      payload: PREVIEW_PAYLOAD,
+      session: SAMPLE_SESSION,
+      git: largeGit,
+    });
+    assert.ok(md.includes('diff=+20249/-13445'));
+  });
+
   void it('renders keybinding and watch pane templates for supported terminals', () => {
     assert.ok(formatKeybindingTemplates('tmux').includes('display-popup'));
     assert.ok(formatKeybindingTemplates('all').includes('WezTerm'));
