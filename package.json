@@ -1,6 +1,6 @@
 {
   "name": "kimi-hud",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Native ANSI terminal HUD statusline, wire.jsonl telemetry inspector, and companion watch panel for Kimi Code CLI.",
   "keywords": [
     "cli",
