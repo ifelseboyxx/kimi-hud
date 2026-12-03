@@ -194,8 +194,10 @@ export interface SessionIndexRecord {
 	readonly workDir: string;
 	readonly projectRoot: string | null;
 }
+export type AnsiColorMode = "none" | "ansi16" | "truecolor";
 export interface RenderStatusLineOptions {
 	readonly color?: boolean;
+	readonly colorMode?: AnsiColorMode;
 	readonly includeContext?: boolean;
 	readonly snapshotUrl?: string;
 	readonly config?: Partial<HudConfig>;
@@ -344,6 +346,7 @@ export interface HudPipelineOptions {
 	readonly env?: NodeJS.ProcessEnv;
 	readonly kimiHome?: string;
 	readonly color?: boolean;
+	readonly colorMode?: AnsiColorMode;
 	readonly allowCacheWrite?: boolean;
 	readonly nowMs?: number;
 }

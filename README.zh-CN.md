@@ -29,7 +29,7 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
 在 Kimi Code CLI 中，`kimi-hud` 渲染在宿主内置第 2 行正上方。由于宿主仅提供单行且从右侧硬截断（不传终端列宽），默认 `balanced` 预设按第一性原理保持克制——只把高频且正文/第 2 行未直接展示的核心状态留在第 1 行，把 `alerts` 前置（正常态占 0 列宽），所有低频与长尾明细仍完整保留在 `snapshot`、`inspect`、`watch` 与 `--preset full` 中：
 
 ```text
- auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ◐ 1m24s | 86tok/s | cache 87% | 5h 73%(2h14m) · 7d 74%(4d6h) | ~$0.185 | snapshot
+ [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main*) +48 -12 ↑1 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 

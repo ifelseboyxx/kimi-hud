@@ -107,7 +107,7 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
           nowMs: now,
         },
       );
-      assert.ok(stripAnsi(line).includes('[K3.1 Pro Highspeed 2x Usage Cost] high'));
+      assert.ok(stripAnsi(line).includes('[K3.1 Pro Highspeed 2x Usage Cost ◕ high]'));
       const snap = readFileSync(resolveSnapshotPath(kimiHome, tmpDir), 'utf8');
       assert.ok(snap.includes('`K3.1 Pro Highspeed 2x Usage Cost` (thinking: `high`)'));
     } finally {
@@ -151,7 +151,7 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
       };
 
       const noBindLine = runHudPipeline(basePayload, { env, kimiHome, color: false, nowMs: 1_796_270_501_000 });
-      assert.ok(noBindLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] high'));
+      assert.ok(noBindLine.includes('[K3.1 Pro Highspeed 2x Usage Cost ◕ high]'));
 
       writeFileSync(
         path.join(sessionDir, 'agents', 'main', 'wire.jsonl'),
@@ -168,13 +168,13 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
         'utf8',
       );
       const wireWinsLine = runHudPipeline(basePayload, { env, kimiHome, color: false, nowMs: 1_796_270_502_000 });
-      assert.ok(wireWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] max'));
+      assert.ok(wireWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost ✦ max]'));
 
       const stdinWinsLine = runHudPipeline(
         { ...basePayload, thinkingEffort: 'low' },
         { env, kimiHome, color: false, nowMs: 1_796_270_503_000 },
       );
-      assert.ok(stdinWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] low'));
+      assert.ok(stdinWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost ◔ low]'));
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

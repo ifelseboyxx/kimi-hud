@@ -1,6 +1,6 @@
 import { HUD_PRESETS, resolveEffectiveSegments, WATCH_PRESETS } from '../core/hud-config.ts';
 import { createPreviewQuota, formatStatusLine, PREVIEW_PAYLOAD } from '../render/format-statusline.ts';
-import type { GitRepoStatus, HudConfig, HudSegmentId, SessionMetrics } from '../types.ts';
+import type { AnsiColorMode, GitRepoStatus, HudConfig, HudSegmentId, SessionMetrics } from '../types.ts';
 
 export const SAMPLE_PREVIEW_SESSION: SessionMetrics = {
   sessionId: 'ses-preview-001',
@@ -89,10 +89,16 @@ export const INTERACTIVE_TOGGLES: readonly (readonly [string, HudSegmentId])[] =
 ];
 export const INTERACTIVE_TOGGLE_MAP: ReadonlyMap<string, HudSegmentId> = new Map(INTERACTIVE_TOGGLES);
 
-export function renderConfigurePreviewLine(config: HudConfig, color: boolean, includeSnapshotUrl = false): string {
+export function renderConfigurePreviewLine(
+  config: HudConfig,
+  color: boolean,
+  includeSnapshotUrl = false,
+  colorMode?: AnsiColorMode,
+): string {
   const nowMs = Date.now();
   return formatStatusLine(PREVIEW_PAYLOAD, {
     color,
+    ...(colorMode !== undefined ? { colorMode } : {}),
     config,
     session: {
       ...SAMPLE_PREVIEW_SESSION,
@@ -112,8 +118,8 @@ export function renderConfigurePreviewLine(config: HudConfig, color: boolean, in
   });
 }
 
-export function renderInteractiveScreen(config: HudConfig, color: boolean): string {
-  const preview = renderConfigurePreviewLine(config, color, true);
+export function renderInteractiveScreen(config: HudConfig, color: boolean, colorMode?: AnsiColorMode): string {
+  const preview = renderConfigurePreviewLine(config, color, true, colorMode);
   const active = new Set<HudSegmentId>(resolveEffectiveSegments(config));
   const half = Math.ceil(INTERACTIVE_TOGGLES.length / 2);
   const toggleRows: string[] = [];

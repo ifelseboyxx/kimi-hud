@@ -143,7 +143,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       config: { preset: 'balanced' },
     });
     const livePlain = stripAnsi(liveAnsi);
-    assert.ok(liveAnsi.includes('\x1b[36m◐ 1m24s\x1b[39m'));
+    assert.ok(liveAnsi.includes('\x1b[96m◐ 1m24s\x1b[39m'));
     assert.ok(livePlain.includes('65tok/s'));
     assert.ok(livePlain.includes('cache 76%'));
     assert.equal(livePlain.includes('▸ Bash(pnpm test)'), false);
@@ -156,7 +156,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       nowMs: NOW_MS,
       config: { preset: 'full' },
     });
-    assert.ok(fullAnsi.includes('\x1b[36m◐ 1m24s\x1b[39m'));
+    assert.ok(fullAnsi.includes('\x1b[96m◐ 1m24s\x1b[39m'));
     assert.ok(stripAnsi(fullAnsi).includes('▸ Bash(pnpm test) 12s'));
 
     const missingStart = formatStatusLine(PREVIEW_PAYLOAD, {
@@ -165,7 +165,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       nowMs: NOW_MS,
       config: { preset: 'compact' },
     });
-    assert.ok(missingStart.includes('\x1b[36m◐ active\x1b[39m'));
+    assert.ok(missingStart.includes('\x1b[96m◐ active\x1b[39m'));
     assert.equal(stripAnsi(missingStart).includes('✓ 31s'), false);
   });
 
@@ -177,7 +177,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       nowMs: NOW_MS,
       config: { preset: 'compact' },
     });
-    assert.ok(idleOk.includes('\x1b[2m✓ 31s\x1b[22m'));
+    assert.ok(idleOk.includes('\x1b[90m✓\x1b[39m \x1b[97m31s\x1b[39m'));
 
     const idleFailedNoText = formatStatusLine(PREVIEW_PAYLOAD, {
       color: true,
@@ -191,7 +191,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       nowMs: NOW_MS,
       config: { preset: 'compact' },
     });
-    assert.ok(idleFailedNoText.includes('\x1b[33m! 1h09m\x1b[39m'));
+    assert.ok(idleFailedNoText.includes('\x1b[93m! 1h09m\x1b[39m'));
 
     const idleCancelled = formatStatusLine(PREVIEW_PAYLOAD, {
       color: true,
@@ -199,7 +199,7 @@ void describe('execution duration, TPS, and cache rendering', () => {
       nowMs: NOW_MS,
       config: { preset: 'compact' },
     });
-    assert.ok(idleCancelled.includes('\x1b[2m× 31s\x1b[22m'));
+    assert.ok(idleCancelled.includes('\x1b[90m× 31s\x1b[39m'));
 
     // Newer failed turn with null lastTurnDurationMs must not attribute prior total as ✓ or ! on statusline.
     const failedUnknownDur = formatStatusLine(PREVIEW_PAYLOAD, {

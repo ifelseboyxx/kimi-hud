@@ -27,7 +27,7 @@ void describe('hud-config', () => {
     }
 
     const minimalSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'minimal' });
-    assert.deepEqual(minimalSegs, ['mode', 'model', 'workspace', 'git']);
+    assert.deepEqual(minimalSegs, ['model', 'mode', 'workspace', 'git']);
 
     const withContext = resolveEffectiveSegments(DEFAULT_HUD_CONFIG, true);
     assert.equal(withContext.includes('context'), true);

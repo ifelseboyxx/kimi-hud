@@ -10,7 +10,13 @@ import { resolveHudConfigPath, resolveKimiHome } from './core/paths.ts';
 import { parseUsagesApiResponse } from './core/quota.ts';
 import { formatSessionSnapshotMarkdown } from './render/format-snapshot.ts';
 import { formatStatusLine } from './render/format-statusline.ts';
-import type { HudPipelineOptions, HudSegmentId, KimiStatusLinePayload, RenderStatusLineOptions } from './types.ts';
+import type {
+  AnsiColorMode,
+  HudPipelineOptions,
+  HudSegmentId,
+  KimiStatusLinePayload,
+  RenderStatusLineOptions,
+} from './types.ts';
 
 const HUD_TOTAL_BUDGET_MS = 180;
 const HUD_GIT_TIMEOUT_MS = 120;
@@ -42,6 +48,16 @@ export function shouldUseColor(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.NO_COLOR !== undefined && env.NO_COLOR.length > 0) return false;
   if ((env.TERM ?? '').trim().toLowerCase() === 'dumb') return false;
   return true;
+}
+
+function detectTrueColor(env: NodeJS.ProcessEnv): boolean {
+  const colorterm = (env.COLORTERM ?? '').trim().toLowerCase();
+  return colorterm.includes('truecolor') || colorterm.includes('24bit');
+}
+
+export function resolveColorMode(env: NodeJS.ProcessEnv = process.env): AnsiColorMode {
+  if (!shouldUseColor(env)) return 'none';
+  return detectTrueColor(env) ? 'truecolor' : 'ansi16';
 }
 
 export function parseKimiStatusLinePayload(raw: unknown): KimiStatusLinePayload | null {
@@ -90,14 +106,19 @@ export function parseKimiStatusLinePayload(raw: unknown): KimiStatusLinePayload 
 }
 
 export function renderStatusLine(payload: KimiStatusLinePayload, options?: RenderStatusLineOptions): string {
-  const color = options?.color ?? shouldUseColor();
-  return formatStatusLine(payload, { ...options, color });
+  const colorMode: AnsiColorMode = options?.color === false ? 'none' : (options?.colorMode ?? resolveColorMode());
+  return formatStatusLine(payload, { ...options, color: colorMode !== 'none', colorMode });
 }
 
 export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipelineOptions = {}): string {
   const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
   const env = options.env ?? process.env;
-  const color = options.color ?? shouldUseColor(env);
+  const colorMode: AnsiColorMode =
+    options.color === false
+      ? 'none'
+      : (options.colorMode ??
+        (options.color === true ? (detectTrueColor(env) ? 'truecolor' : 'ansi16') : resolveColorMode(env)));
+  const color = colorMode !== 'none';
   const kimiHome = options.kimiHome ?? resolveKimiHome(env);
   const allowCacheWrite = options.allowCacheWrite ?? true;
 
@@ -183,6 +204,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
 
   return formatStatusLine(payload, {
     color,
+    colorMode,
     config,
     session,
     thinkingEffort,

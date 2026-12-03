@@ -125,10 +125,10 @@ void describe('pure renderers', () => {
       git: SAMPLE_GIT,
       config: { preset: 'balanced', costCurrency: 'usd' },
     });
-    assert.ok(balanced.includes('auto swarm'));
-    assert.ok(balanced.includes('[K3] high'));
+    assert.ok(balanced.includes('⏵ auto swarm'));
+    assert.ok(balanced.includes('[K3 ◕ high]'));
     assert.ok(balanced.includes('APPROVAL(1)'));
-    assert.ok(balanced.indexOf('APPROVAL(1)') < balanced.indexOf('git:(feat/hud*) +42 -7 +2^'));
+    assert.ok(balanced.indexOf('APPROVAL(1)') < balanced.indexOf('git:(feat/hud*) +42 -7 ↑2'));
     assert.ok(balanced.includes('65tok/s'));
     assert.ok(balanced.includes('cache 80%'));
     assert.ok(balanced.includes('$0.017'));
@@ -151,10 +151,10 @@ void describe('pure renderers', () => {
       git: SAMPLE_GIT,
       config: { preset: 'full', costCurrency: 'usd' },
     });
-    assert.ok(full.includes('auto swarm'));
-    assert.ok(full.includes('[K3] high'));
+    assert.ok(full.includes('⏵ auto swarm'));
+    assert.ok(full.includes('[K3 ◕ high]'));
     assert.ok(full.includes('APPROVAL(1)'));
-    assert.ok(full.includes('git:(feat/hud*) +42 -7 +2^'));
+    assert.ok(full.includes('git:(feat/hud*) +42 -7 ↑2'));
     assert.ok(full.includes('65tok/s'));
     assert.ok(full.includes('cache 80%'));
     assert.ok(full.includes('$0.017'));
@@ -173,7 +173,7 @@ void describe('pure renderers', () => {
       config: { preset: 'compact', costCurrency: 'usd' },
     });
     assert.ok(compact.includes('APPROVAL(1)'));
-    assert.ok(compact.includes('git:(feat/hud*) +42 -7 +2^'));
+    assert.ok(compact.includes('git:(feat/hud*) +42 -7 ↑2'));
     assert.equal(compact.includes('tok/s'), false);
     assert.equal(compact.includes('cache '), false);
     assert.equal(compact.includes('$0.017'), false);
@@ -224,16 +224,17 @@ void describe('pure renderers', () => {
     assert.ok(activePlain.includes('AGENTS.md:2'));
     assert.ok(activePlain.includes('APPROVAL(1)'));
     assert.equal(activePlain.includes('MCP!(1)'), false);
-    assert.ok(activeAnsi.includes('\x1b[36mskill:ask-matt +1\x1b[39m'));
+    assert.ok(activeAnsi.includes('\x1b[96mskill:ask-matt +1\x1b[39m'));
 
-    // Settled idle turn dims the skill chip calmly; positive control when mcps is disabled: alerts still surfaces MCP!(1).
+    // Settled idle turn renders the skill chip in crisp gray (never SGR 2 dim); positive control when mcps is disabled: alerts still surfaces MCP!(1).
     const settledAnsi = formatStatusLine(PREVIEW_PAYLOAD, {
       color: true,
       session: { ...richSession, turnActive: false },
       git: SAMPLE_GIT,
       config: { preset: 'compact', segments: ['model', 'skills', 'alerts'] },
     });
-    assert.ok(settledAnsi.includes('\x1b[2mskill:ask-matt +1\x1b[22m'));
+    assert.ok(settledAnsi.includes('\x1b[90mskill:ask-matt +1\x1b[39m'));
+    assert.equal(settledAnsi.includes('\x1b[2m'), false);
     assert.ok(stripAnsi(settledAnsi).includes('MCP!(1)'));
 
     // When activity is omitted (default balanced), alerts surfaces compacting; when activity is enabled (full), no duplicate.

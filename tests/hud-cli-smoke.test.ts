@@ -34,7 +34,7 @@ void describe('dist bundles smoke tests', () => {
         timeout: 5_000,
       });
 
-      assert.equal(out, 'yolo plan | [K3] | demo-repo git:(main)\n');
+      assert.equal(out, '[K3] │ ⏵⏵ YOLO ‖ plan │ demo-repo git:(main)\n');
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -133,22 +133,26 @@ void describe('dist bundles smoke tests', () => {
       const out = execFileSync(process.execPath, [HUD_DIST], {
         input: payload,
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
+        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', COLORTERM: 'truecolor', NO_COLOR: '' },
         timeout: 5_000,
       });
 
       const lines = out.replace(/\n$/, '').split('\n');
       assert.equal(lines.length, 1);
-      assert.ok(out.includes('high'));
-      assert.ok(out.includes('feat-hud*'));
-      assert.ok(out.includes('✓ 12s'));
+      assert.equal(out.includes('\x1b[2m'), false);
+      assert.ok(out.includes('\x1b[38;2;250;204;21m◕ high\x1b[39m'));
+      assert.ok(out.includes('feat-hud'));
+      assert.ok(out.includes('*'));
+      assert.ok(out.includes('✓'));
+      assert.ok(out.includes('12s'));
       assert.ok(out.includes('60tok/s'));
-      assert.ok(out.includes('cache 67%'));
+      assert.ok(out.includes('cache'));
+      assert.ok(out.includes('67%'));
       assert.ok(out.includes('\x1b]8;;file:///'));
       // Default balanced preset stays restrained: omits healthy skills, mcps, and verbose TTFT.
       assert.equal(out.includes('skill:ask-matt'), false);
       assert.equal(out.includes('mcp:1'), false);
-      assert.equal(out.includes('TTFT 420ms'), false);
+      assert.equal(out.includes('TTFT'), false);
 
       // Full preset retains all single-line chips on the same session.
       writeFileSync(path.join(kimiHome, 'hud-config.json'), '{"version":1,"preset":"full"}\n', 'utf8');
@@ -160,7 +164,7 @@ void describe('dist bundles smoke tests', () => {
       });
       assert.ok(fullOut.includes('skill:ask-matt'));
       assert.ok(fullOut.includes('mcp:1'));
-      assert.ok(fullOut.includes('✓ 12s'));
+      assert.ok(fullOut.includes('12s'));
       assert.ok(fullOut.includes('60tok/s'));
 
       // Perf preset includes TTFT alongside throughput without duplicating tok/s.
@@ -171,7 +175,8 @@ void describe('dist bundles smoke tests', () => {
         env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
         timeout: 5_000,
       });
-      assert.ok(perfOut.includes('TTFT 420ms 60tok/s'));
+      assert.ok(perfOut.includes('TTFT'));
+      assert.ok(perfOut.includes('420ms'));
       assert.equal(perfOut.split('60tok/s').length - 1, 1);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
@@ -198,7 +203,7 @@ void describe('dist bundles smoke tests', () => {
       encoding: 'utf8',
       timeout: 5_000,
     });
-    assert.equal(out, 'auto | [K3] | kimi-hud git:(main) | 5h 73%(2h14m) · 7d 74%(4d6h)\n');
+    assert.equal(out, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 7d 74%(4d6h)\n');
 
     // Regression guard: dist/cli.mjs must never bundle hud-entry.ts's top-level stdin listener.
     const exitResult = await new Promise<{ readonly code: number | null; readonly stdout: string }>(
@@ -224,6 +229,6 @@ void describe('dist bundles smoke tests', () => {
       },
     );
     assert.equal(exitResult.code, 0);
-    assert.equal(exitResult.stdout, 'auto | [K3] | kimi-hud git:(main) | 5h 73%(2h14m) · 7d 74%(4d6h)\n');
+    assert.equal(exitResult.stdout, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 7d 74%(4d6h)\n');
   });
 });

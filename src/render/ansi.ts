@@ -1,49 +1,77 @@
 import { codePointDisplayWidth, displayWidthPlain } from '../core/terminal-text.ts';
+import type { AnsiColorMode } from '../types.ts';
 
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
 const CSI_ANY_STRIP_RE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
 const OSC_ANY_STRIP_RE = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, 'g');
 
-function wrapSgr(text: string, openCode: string, closeCode: string, color: boolean): string {
-  if (!color || text.length === 0) return text;
+export type ColorInput = boolean | AnsiColorMode;
+
+function normalizeColorMode(color: ColorInput): AnsiColorMode {
+  if (color === false || color === 'none') return 'none';
+  if (color === 'truecolor') return 'truecolor';
+  return 'ansi16';
+}
+
+export function resolveRenderColorMode(color?: boolean, colorMode?: AnsiColorMode): AnsiColorMode {
+  if (color === false) return 'none';
+  if (colorMode !== undefined) return colorMode;
+  return 'ansi16';
+}
+
+function wrapSgr(text: string, openCode: string, closeCode: string, color: ColorInput): string {
+  if (normalizeColorMode(color) === 'none' || text.length === 0) return text;
   return `${ESC}[${openCode}m${text}${ESC}[${closeCode}m`;
 }
 
-export function bold(text: string, color: boolean): string {
+// Foreground helpers always close with SGR 39 (never SGR 0) so Kimi Code's outer chalk.hex(colors.text)
+// cleanly restores theme text color between tokens.
+function wrapFg(text: string, ansi16Code: string, truecolorCode: string, color: ColorInput): string {
+  const mode = normalizeColorMode(color);
+  if (mode === 'none' || text.length === 0) return text;
+  const open = mode === 'truecolor' ? truecolorCode : ansi16Code;
+  return `${ESC}[${open}m${text}${ESC}[39m`;
+}
+
+export function bold(text: string, color: ColorInput): string {
   return wrapSgr(text, '1', '22', color);
 }
 
-export function dim(text: string, color: boolean): string {
+export function dim(text: string, color: ColorInput): string {
   return wrapSgr(text, '2', '22', color);
 }
 
-export function red(text: string, color: boolean): string {
-  return wrapSgr(text, '31', '39', color);
+export function red(text: string, color: ColorInput): string {
+  return wrapFg(text, '91', '38;2;248;113;113', color);
 }
 
-export function green(text: string, color: boolean): string {
-  return wrapSgr(text, '32', '39', color);
+export function green(text: string, color: ColorInput): string {
+  return wrapFg(text, '92', '38;2;74;222;128', color);
 }
 
-export function yellow(text: string, color: boolean): string {
-  return wrapSgr(text, '33', '39', color);
+export function yellow(text: string, color: ColorInput): string {
+  return wrapFg(text, '93', '38;2;250;204;21', color);
 }
 
-export function blue(text: string, color: boolean): string {
-  return wrapSgr(text, '34', '39', color);
+export function blue(text: string, color: ColorInput): string {
+  return wrapFg(text, '94', '38;2;96;165;250', color);
 }
 
-export function magenta(text: string, color: boolean): string {
-  return wrapSgr(text, '35', '39', color);
+export function magenta(text: string, color: ColorInput): string {
+  return wrapFg(text, '95', '38;2;192;132;252', color);
 }
 
-export function cyan(text: string, color: boolean): string {
-  return wrapSgr(text, '36', '39', color);
+export function cyan(text: string, color: ColorInput): string {
+  return wrapFg(text, '96', '38;2;56;189;248', color);
 }
 
-export function gray(text: string, color: boolean): string {
-  return wrapSgr(text, '90', '39', color);
+export function white(text: string, color: ColorInput): string {
+  return wrapFg(text, '97', '38;2;241;245;249', color);
+}
+
+export function gray(text: string, color: ColorInput): string {
+  return wrapFg(text, '90', '38;2;148;163;184', color);
 }
 
 function sanitizeOsc8Url(rawUrl: string): string {
@@ -56,8 +84,8 @@ function sanitizeOsc8Url(rawUrl: string): string {
   return out;
 }
 
-export function formatOsc8Link(label: string, url: string, color: boolean): string {
-  if (!color || url.length === 0) return label;
+export function formatOsc8Link(label: string, url: string, color: ColorInput): string {
+  if (normalizeColorMode(color) === 'none' || url.length === 0) return label;
   const safeUrl = sanitizeOsc8Url(url);
   if (safeUrl.length === 0) return label;
   return `${ESC}]8;;${safeUrl}${ESC}\\${label}${ESC}]8;;${ESC}\\`;

@@ -2,7 +2,7 @@ import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } f
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
 import { sanitizeTerminalText, truncatePlainText } from '../core/terminal-text.ts';
 import type { GitRepoStatus, KimiStatusLinePayload, QuotaSnapshot, SessionMetrics } from '../types.ts';
-import { bold, cyan, dim, green, magenta, red, yellow } from './ansi.ts';
+import { bold, type ColorInput, cyan, gray, green, magenta, red, white, yellow } from './ansi.ts';
 
 const MAX_SKILL_LABEL_LEN = 18;
 const MAX_TOOL_TARGET_LABEL_LEN = 22;
@@ -12,52 +12,97 @@ const COMPACT_M_UNIT = 1_000_000;
 const COMPACT_TENTHS_PER_UNIT = 10;
 const COMPACT_ONE_DECIMAL_MAX_TENTHS = 99;
 const COMPACT_WHOLE_MAX = 999;
+const FAST_TPS_THRESHOLD = 80;
+const SLOW_TPS_THRESHOLD = 30;
+const WARN_TTFT_MS = 3_000;
+const BAD_TTFT_MS = 8_000;
+
+function resolveEffortTierGlyph(effort: string): string {
+  const low = effort.toLowerCase();
+  if (low === 'max' || low === 'ultra') return '✦';
+  if (low === 'xhigh') return '●';
+  if (low === 'high') return '◕';
+  if (low === 'medium' || low === 'on') return '◑';
+  if (low === 'low') return '◔';
+  if (low === 'off' || low === 'none') return '○';
+  return '◑';
+}
+
+function colorEffortToken(effort: string, token: string, color: ColorInput): string {
+  const low = effort.toLowerCase();
+  if (low === 'max' || low === 'ultra') return magenta(token, color);
+  if (low === 'xhigh') return white(token, color);
+  if (low === 'high') return yellow(token, color);
+  if (low === 'medium' || low === 'on') return cyan(token, color);
+  if (low === 'low' || low === 'off' || low === 'none') return gray(token, color);
+  return cyan(token, color);
+}
+
+export function formatThinkingEffortToken(effort: string, color: ColorInput): string {
+  const glyph = resolveEffortTierGlyph(effort);
+  return colorEffortToken(effort, `${glyph} ${effort}`, color);
+}
+
+export function formatModelSegment(model: string, effort: string, color: ColorInput): string {
+  const nameToken = bold(cyan(model, color), color);
+  if (effort.length > 0) {
+    return `${gray('[', color)}${nameToken} ${formatThinkingEffortToken(effort, color)}${gray(']', color)}`;
+  }
+  return `${gray('[', color)}${nameToken}${gray(']', color)}`;
+}
+
+function colorQuotaPct(text: string, remainingPct: number, color: ColorInput): string {
+  if (remainingPct <= 15) return red(text, color);
+  if (remainingPct <= 35) return yellow(text, color);
+  return green(text, color);
+}
 
 export function formatQuotaSegment(
   quota: QuotaSnapshot | null | undefined,
-  color: boolean,
+  color: ColorInput,
   nowMs: number,
 ): string | null {
   if (quota === null || quota === undefined) return null;
-  const parts: string[] = [];
-  let minPct = 100;
+  const plainParts: string[] = [];
+  const styledParts: string[] = [];
 
   if (quota.fiveHour !== null) {
     const pct = formatQuotaRemainingPct(quota.fiveHour);
     const cd = formatResetCountdown(quota.fiveHour.resetAtMs, nowMs);
-    parts.push(cd !== null ? `5h ${pct}(${cd})` : `5h ${pct}`);
-    minPct = Math.min(minPct, quota.fiveHour.remainingPct);
+    plainParts.push(cd !== null ? `5h ${pct}(${cd})` : `5h ${pct}`);
+    const pctStyled = colorQuotaPct(pct, quota.fiveHour.remainingPct, color);
+    const cdStyled = cd !== null ? gray(`(${cd})`, color) : '';
+    styledParts.push(`${white('5h', color)} ${pctStyled}${cdStyled}`);
   }
   if (quota.weekly !== null) {
     const pct = formatQuotaRemainingPct(quota.weekly);
     const cd = formatResetCountdown(quota.weekly.resetAtMs, nowMs);
-    parts.push(cd !== null ? `7d ${pct}(${cd})` : `7d ${pct}`);
-    minPct = Math.min(minPct, quota.weekly.remainingPct);
+    plainParts.push(cd !== null ? `7d ${pct}(${cd})` : `7d ${pct}`);
+    const pctStyled = colorQuotaPct(pct, quota.weekly.remainingPct, color);
+    const cdStyled = cd !== null ? gray(`(${cd})`, color) : '';
+    styledParts.push(`${white('7d', color)} ${pctStyled}${cdStyled}`);
   }
-  if (parts.length === 0) return null;
+  if (plainParts.length === 0) return null;
 
-  const text = parts.join(' · ');
-  if (quota.stale === true) return dim(`~${text}`, color);
-  if (minPct <= 15) return red(text, color);
-  if (minPct <= 35) return yellow(text, color);
-  return green(text, color);
+  if (quota.stale === true) return gray(`~${plainParts.join(' · ')}`, color);
+  return styledParts.join(` ${gray('·', color)} `);
 }
 
 export function formatModeBadge(
   permissionMode: string,
   planMode: boolean,
   session: SessionMetrics | null | undefined,
-  color: boolean,
+  color: ColorInput,
 ): string | null {
   const tags: string[] = [];
   const normalized = sanitizeTerminalText(permissionMode).toLowerCase();
   if (normalized === 'yolo') {
-    tags.push(bold(yellow('yolo', color), color));
+    tags.push(bold(red('⏵⏵ YOLO', color), color));
   } else if (normalized === 'auto') {
-    tags.push(bold(yellow('auto', color), color));
+    tags.push(bold(yellow('⏵ auto', color), color));
   }
   if (planMode) {
-    tags.push(bold(cyan('plan', color), color));
+    tags.push(bold(cyan('‖ plan', color), color));
   }
   if (session?.swarmMode === true) {
     tags.push(bold(magenta('swarm', color), color));
@@ -92,7 +137,7 @@ function formatCompactLineCount(count: number): string {
 export function formatGitSegment(
   payloadBranch: string | null,
   git: GitRepoStatus | null | undefined,
-  color: boolean,
+  color: ColorInput,
 ): string | null {
   const headLabel =
     git?.detached === true
@@ -103,8 +148,8 @@ export function formatGitSegment(
         })();
   if (headLabel.length === 0) return null;
 
-  const dirtyMark = git?.dirty === true ? '*' : '';
-  const parts: string[] = [green(`git:(${headLabel}${dirtyMark})`, color)];
+  const dirtyMark = git?.dirty === true ? yellow('*', color) : '';
+  const parts: string[] = [`${cyan('git:(', color)}${green(headLabel, color)}${dirtyMark}${cyan(')', color)}`];
 
   if (git !== null && git !== undefined) {
     const addedLines = Number.isFinite(git.addedLines) ? Math.floor(git.addedLines) : 0;
@@ -117,16 +162,16 @@ export function formatGitSegment(
     }
     if (git.ahead > 0 || git.behind > 0) {
       const sync: string[] = [];
-      if (git.ahead > 0) sync.push(`+${String(git.ahead)}^`);
-      if (git.behind > 0) sync.push(`-${String(git.behind)}v`);
-      parts.push(dim(sync.join(''), color));
+      if (git.ahead > 0) sync.push(cyan(`↑${String(git.ahead)}`, color));
+      if (git.behind > 0) sync.push(magenta(`↓${String(git.behind)}`, color));
+      parts.push(sync.join(''));
     }
   }
 
   return parts.join(' ');
 }
 
-export function formatContextCompact(payload: KimiStatusLinePayload, color: boolean): string | null {
+export function formatContextCompact(payload: KimiStatusLinePayload, color: ColorInput): string | null {
   if (payload.maxContextTokens <= 0 && payload.contextUsage <= 0) return null;
   const pct =
     payload.maxContextTokens > 0
@@ -135,13 +180,14 @@ export function formatContextCompact(payload: KimiStatusLinePayload, color: bool
         ? Math.round(payload.contextUsage * 100)
         : Math.round(payload.contextUsage);
   const clamped = Math.max(0, Math.min(100, pct));
-  const label = `Ctx ${String(clamped)}%`;
-  return clamped >= 85 ? yellow(label, color) : dim(label, color);
+  const pctText = `${String(clamped)}%`;
+  const pctStyled = clamped >= 85 ? red(pctText, color) : clamped >= 65 ? yellow(pctText, color) : cyan(pctText, color);
+  return `${gray('Ctx', color)} ${pctStyled}`;
 }
 
 export function formatDurationSegment(
   session: SessionMetrics,
-  color: boolean,
+  color: ColorInput,
   nowMs: number,
 ): { readonly text: string; readonly priority: number } | null {
   const summary = resolveExecutionDurationSummary(session, nowMs);
@@ -156,42 +202,52 @@ export function formatDurationSegment(
   if (summary.lastTurnMs !== null) {
     const label = formatDurationMs(summary.lastTurnMs);
     if (outcome === 'failed') return { text: yellow(`! ${label}`, color), priority: 2 };
-    if (outcome === 'cancelled') return { text: dim(`× ${label}`, color), priority: 2 };
-    return { text: dim(`✓ ${label}`, color), priority: 2 };
+    if (outcome === 'cancelled') return { text: gray(`× ${label}`, color), priority: 2 };
+    return { text: `${gray('✓', color)} ${white(label, color)}`, priority: 2 };
   }
 
   if (outcome === 'completed' && summary.totalCompletedMs > 0) {
-    return { text: dim(`✓ ${formatDurationMs(summary.totalCompletedMs)}`, color), priority: 2 };
+    return { text: `${gray('✓', color)} ${white(formatDurationMs(summary.totalCompletedMs), color)}`, priority: 2 };
   }
   return null;
 }
 
-export function formatTpsSegment(session: SessionMetrics, color: boolean): string | null {
-  if (session.perf.lastThroughputTokPerSec === null) return null;
-  return dim(`${String(Math.round(session.perf.lastThroughputTokPerSec))}tok/s`, color);
+function colorTps(tokPerSec: number, color: ColorInput): string {
+  const label = `${String(Math.round(tokPerSec))}tok/s`;
+  if (tokPerSec >= FAST_TPS_THRESHOLD) return green(label, color);
+  if (tokPerSec < SLOW_TPS_THRESHOLD) return yellow(label, color);
+  return cyan(label, color);
 }
 
-export function formatPerfSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatTpsSegment(session: SessionMetrics, color: ColorInput): string | null {
+  if (session.perf.lastThroughputTokPerSec === null) return null;
+  return colorTps(session.perf.lastThroughputTokPerSec, color);
+}
+
+export function formatPerfSegment(session: SessionMetrics, color: ColorInput): string | null {
   const parts: string[] = [];
   if (session.perf.lastTtftMs !== null) {
     const ms = Math.round(session.perf.lastTtftMs);
     const label = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${String(ms)}ms`;
-    parts.push(`TTFT ${label}`);
+    const valStyled =
+      ms > BAD_TTFT_MS ? red(label, color) : ms > WARN_TTFT_MS ? yellow(label, color) : white(label, color);
+    parts.push(`${gray('TTFT', color)} ${valStyled}`);
   }
   if (session.perf.lastThroughputTokPerSec !== null) {
-    parts.push(`${String(Math.round(session.perf.lastThroughputTokPerSec))}tok/s`);
+    parts.push(colorTps(session.perf.lastThroughputTokPerSec, color));
   }
-  return parts.length > 0 ? dim(parts.join(' '), color) : null;
+  return parts.length > 0 ? parts.join(' ') : null;
 }
 
-export function formatCacheSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatCacheSegment(session: SessionMetrics, color: ColorInput): string | null {
   if (session.usage.cacheHitRate === null) return null;
   const pct = Math.round(session.usage.cacheHitRate * 100);
-  const label = `cache ${String(pct)}%`;
-  return pct >= 50 ? green(label, color) : dim(label, color);
+  const pctText = `${String(pct)}%`;
+  const pctStyled = pct >= 50 ? green(pctText, color) : yellow(pctText, color);
+  return `${gray('cache', color)} ${pctStyled}`;
 }
 
-export function formatActivitySegment(session: SessionMetrics, color: boolean, nowMs: number): string | null {
+export function formatActivitySegment(session: SessionMetrics, color: ColorInput, nowMs: number): string | null {
   if (session.compacting) {
     return yellow('compacting', color);
   }
@@ -207,12 +263,12 @@ export function formatActivitySegment(session: SessionMetrics, color: boolean, n
     return cyan(`▸ ${name}${suffix}${elapsedTag}${extra}`, color);
   }
   if (session.toolCallCount > 0) {
-    return dim(`tools:${String(session.toolCallCount)}`, color);
+    return gray(`tools:${String(session.toolCallCount)}`, color);
   }
   return null;
 }
 
-export function formatSkillsSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatSkillsSegment(session: SessionMetrics, color: ColorInput): string | null {
   if (session.skills.length === 0) return null;
   let latest = session.skills[0];
   for (let i = 1; i < session.skills.length; i += 1) {
@@ -234,12 +290,12 @@ export function formatSkillsSegment(session: SessionMetrics, color: boolean): st
   if (name.length === 0) return null;
   const extra = session.skills.length > 1 ? ` +${String(session.skills.length - 1)}` : '';
   const label = `skill:${name}${extra}`;
-  return session.turnActive ? cyan(label, color) : dim(label, color);
+  return session.turnActive ? cyan(label, color) : gray(label, color);
 }
 
 export function formatMcpsSegment(
   session: SessionMetrics,
-  color: boolean,
+  color: ColorInput,
 ): { readonly text: string; readonly hasFailure: boolean } | null {
   const total = session.mcps.length;
   if (total === 0) return null;
@@ -248,32 +304,32 @@ export function formatMcpsSegment(
   if (failed > 0) {
     return { text: bold(red(`mcp:${String(ready)}/${String(total)}!`, color), color), hasFailure: true };
   }
-  return { text: dim(`mcp:${String(ready)}`, color), hasFailure: false };
+  return { text: gray(`mcp:${String(ready)}`, color), hasFailure: false };
 }
 
-export function formatRulesSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatRulesSegment(session: SessionMetrics, color: ColorInput): string | null {
   if (session.agentsMdFiles.length === 0) return null;
-  return dim(`AGENTS.md:${String(session.agentsMdFiles.length)}`, color);
+  return gray(`AGENTS.md:${String(session.agentsMdFiles.length)}`, color);
 }
 
-export function formatAgentsSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatAgentsSegment(session: SessionMetrics, color: ColorInput): string | null {
   const total = session.subagents.length;
   if (total === 0) return null;
   const active = session.subagents.filter((s) => s.status === 'running' || s.status === 'spawned').length;
   const label = active > 0 ? `agents:${String(active)}/${String(total)}` : `agents:${String(total)}`;
-  return active > 0 ? magenta(label, color) : dim(label, color);
+  return active > 0 ? magenta(label, color) : gray(label, color);
 }
 
-export function formatTodosSegment(session: SessionMetrics, color: boolean): string | null {
+export function formatTodosSegment(session: SessionMetrics, color: ColorInput): string | null {
   if (session.todos.total === 0) return null;
   const glyph = session.todos.inProgress > 0 ? '◐' : session.todos.done === session.todos.total ? '✓' : '●';
   const label = `${glyph} todo:${String(session.todos.done)}/${String(session.todos.total)}`;
-  return session.todos.inProgress > 0 ? cyan(label, color) : dim(label, color);
+  return session.todos.inProgress > 0 ? cyan(label, color) : gray(label, color);
 }
 
 export function formatAlertsSegment(
   session: SessionMetrics,
-  color: boolean,
+  color: ColorInput,
   includeMcpFailure: boolean,
   includeCompacting = false,
 ): string | null {

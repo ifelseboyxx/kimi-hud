@@ -29,7 +29,7 @@ Because Kimi Code CLI's `[status_line].command` currently replaces **line 1 only
 Inside Kimi Code CLI, `kimi-hud` renders line 1 above Kimi Code's built-in line 2. Because Kimi Code CLI right-truncates line 1 without passing terminal width, the default `balanced` preset stays intentionally restrained — prioritizing high-frequency signals not already shown in the TUI, placing `alerts` near the front (0 columns when healthy), and keeping full details one click away in `snapshot`, `inspect`, `watch`, or `--preset full`:
 
 ```text
- auto | [K3.1 Pro] high | kimi-hud git:(main*) +48 -12 +1^ | ◐ 1m24s | 86tok/s | cache 87% | 5h 73%(2h14m) · 7d 74%(4d6h) | ~$0.185 | snapshot
+ [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main*) +48 -12 ↑1 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 

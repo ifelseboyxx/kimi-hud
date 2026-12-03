@@ -10,8 +10,8 @@ import {
   WATCH_PRESETS,
 } from '../core/hud-config.ts';
 import { resolveHudConfigPath, resolveKimiHome } from '../core/paths.ts';
-import { shouldUseColor } from '../hud-pipeline.ts';
-import type { CostCurrency, HudConfig, HudPreset, HudSegmentId, WatchPreset } from '../types.ts';
+import { resolveColorMode } from '../hud-pipeline.ts';
+import type { AnsiColorMode, CostCurrency, HudConfig, HudPreset, HudSegmentId, WatchPreset } from '../types.ts';
 import { INTERACTIVE_TOGGLE_MAP, renderConfigurePreviewLine, renderInteractiveScreen } from './configure-preview.ts';
 
 const PRESET_SET: ReadonlySet<string> = new Set(HUD_PRESETS);
@@ -58,7 +58,7 @@ function toggleSegmentActive(config: HudConfig, seg: HudSegmentId): HudConfig {
   return active.has(seg) ? applySegmentUpdates(config, [], [seg]) : applySegmentUpdates(config, [seg], []);
 }
 
-function runInteractiveEditor(initial: HudConfig, configPath: string, color: boolean): Promise<number> {
+function runInteractiveEditor(initial: HudConfig, configPath: string, colorMode: AnsiColorMode): Promise<number> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     process.stderr.write('Interactive mode (-i) requires a TTY. Use flags such as --preset or --currency.\n');
     return Promise.resolve(1);
@@ -70,7 +70,7 @@ function runInteractiveEditor(initial: HudConfig, configPath: string, color: boo
     const prevRaw = stdin.isRaw;
 
     const draw = (): void => {
-      process.stdout.write(`\x1b[2J\x1b[H${renderInteractiveScreen(draft, color)}`);
+      process.stdout.write(`\x1b[2J\x1b[H${renderInteractiveScreen(draft, colorMode !== 'none', colorMode)}`);
     };
 
     const restoreTty = (): void => {
@@ -157,7 +157,8 @@ export async function runConfigureCommand(
 ): Promise<number> {
   const kimiHome = resolveKimiHome(env);
   const configPath = resolveHudConfigPath(kimiHome);
-  const color = shouldUseColor(env);
+  const colorMode = resolveColorMode(env);
+  const color = colorMode !== 'none';
 
   let interactive = false;
   let showOnly = false;
@@ -297,7 +298,7 @@ export async function runConfigureCommand(
   }
 
   if (interactive) {
-    return runInteractiveEditor(current, configPath, color);
+    return runInteractiveEditor(current, configPath, colorMode);
   }
 
   if (showOnly || !modified) {
@@ -340,7 +341,7 @@ export async function runConfigureCommand(
     process.stdout.write(`${JSON.stringify(nextConfig, null, 2)}\n`);
   } else {
     process.stdout.write(`Updated ${configPath}\n`);
-    process.stdout.write(`Preview: ${renderConfigurePreviewLine(nextConfig, color)}\n`);
+    process.stdout.write(`Preview: ${renderConfigurePreviewLine(nextConfig, color, false, colorMode)}\n`);
   }
   return 0;
 }

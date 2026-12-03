@@ -10,7 +10,7 @@ import { isMainEntry } from './core/fs-utils.ts';
 import { loadHudConfigReadOnly } from './core/hud-config-io.ts';
 import { resolveHudConfigPath, resolveKimiHome, resolveTuiConfigPath } from './core/paths.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from './core/quota.ts';
-import { renderStatusLine, runHudFromStdin, shouldUseColor } from './hud-pipeline.ts';
+import { renderStatusLine, resolveColorMode, runHudFromStdin } from './hud-pipeline.ts';
 import { createPreviewQuota, PREVIEW_PAYLOAD } from './render/format-statusline.ts';
 
 const VERSION = '0.2.1';
@@ -83,8 +83,13 @@ export async function runCli(argv: readonly string[], env: NodeJS.ProcessEnv = p
         return 1;
       }
     }
-    const color = noColor ? false : shouldUseColor(env);
-    const line = renderStatusLine(PREVIEW_PAYLOAD, { color, includeContext, quota: createPreviewQuota() });
+    const colorMode = noColor ? 'none' : resolveColorMode(env);
+    const line = renderStatusLine(PREVIEW_PAYLOAD, {
+      color: colorMode !== 'none',
+      colorMode,
+      includeContext,
+      quota: createPreviewQuota(),
+    });
     process.stdout.write(`${line}\n`);
     return 0;
   }

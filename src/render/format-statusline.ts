@@ -10,7 +10,17 @@ import type {
   QuotaSnapshot,
   RenderStatusLineOptions,
 } from '../types.ts';
-import { bold, cyan, dim, formatOsc8Link, magenta, truncateAnsi, visibleWidth, yellow } from './ansi.ts';
+import {
+  blue,
+  bold,
+  formatOsc8Link,
+  gray,
+  magenta,
+  resolveRenderColorMode,
+  truncateAnsi,
+  visibleWidth,
+  yellow,
+} from './ansi.ts';
 import {
   formatActivitySegment,
   formatAgentsSegment,
@@ -21,10 +31,12 @@ import {
   formatGitSegment,
   formatMcpsSegment,
   formatModeBadge,
+  formatModelSegment,
   formatPerfSegment,
   formatQuotaSegment,
   formatRulesSegment,
   formatSkillsSegment,
+  formatThinkingEffortToken,
   formatTodosSegment,
   formatTpsSegment,
 } from './statusline-segments.ts';
@@ -103,7 +115,7 @@ function joinSegmentsWithWidthLimit(
 }
 
 export function formatStatusLine(payload: KimiStatusLinePayload, options: RenderStatusLineOptions = {}): string {
-  const color = options.color ?? true;
+  const colorMode = resolveRenderColorMode(options.color, options.colorMode);
   const config: HudConfig =
     options.config !== undefined
       ? normalizeHudConfig({ ...DEFAULT_HUD_CONFIG, ...options.config })
@@ -132,7 +144,7 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
 
     switch (seg) {
       case 'mode': {
-        const badge = formatModeBadge(payload.permissionMode, payload.planMode, session, color);
+        const badge = formatModeBadge(payload.permissionMode, payload.planMode, session, colorMode);
         if (badge !== null) pushSeg(badge, 5);
         break;
       }
@@ -140,124 +152,120 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         const model = sanitizeTerminalText(payload.model);
         if (model.length === 0) break;
         const effort = segSet.has('thinking') && resolvedEffort !== null ? sanitizeTerminalText(resolvedEffort) : '';
-        if (effort.length > 0) {
-          emitted.add('thinking');
-          pushSeg(`${bold(cyan(`[${model}]`, color), color)} ${dim(effort, color)}`, 5);
-        } else {
-          pushSeg(bold(cyan(`[${model}]`, color), color), 5);
-        }
+        if (effort.length > 0) emitted.add('thinking');
+        pushSeg(formatModelSegment(model, effort, colorMode), 5);
         break;
       }
       case 'thinking': {
         const effort = resolvedEffort !== null ? sanitizeTerminalText(resolvedEffort) : '';
-        if (effort.length > 0) pushSeg(dim(`think:${effort}`, color), 1);
+        if (effort.length > 0) pushSeg(formatThinkingEffortToken(effort, colorMode), 1);
         break;
       }
       case 'workspace': {
         const workspace = sanitizeTerminalText(formatWorkspaceLabel(payload.cwd));
-        const gitChunk = segSet.has('git') ? formatGitSegment(payload.gitBranch, git, color) : null;
+        const gitChunk = segSet.has('git') ? formatGitSegment(payload.gitBranch, git, colorMode) : null;
         if (segSet.has('git')) emitted.add('git');
         const locParts: string[] = [];
-        if (workspace.length > 0) locParts.push(workspace);
+        if (workspace.length > 0) locParts.push(bold(blue(workspace, colorMode), colorMode));
         if (gitChunk !== null) locParts.push(gitChunk);
         if (locParts.length > 0) pushSeg(locParts.join(' '), 3);
         break;
       }
       case 'git': {
-        const gitChunk = formatGitSegment(payload.gitBranch, git, color);
+        const gitChunk = formatGitSegment(payload.gitBranch, git, colorMode);
         if (gitChunk !== null) pushSeg(gitChunk, 3);
         break;
       }
       case 'cost': {
         if (session?.cost !== null && session?.cost !== undefined) {
-          pushSeg(yellow(formatCostLabel(session.cost, config.costCurrency), color), 2);
+          pushSeg(yellow(formatCostLabel(session.cost, config.costCurrency), colorMode), 2);
         }
         break;
       }
       case 'quota': {
-        const q = formatQuotaSegment(quota, color, nowMs);
+        const q = formatQuotaSegment(quota, colorMode, nowMs);
         if (q !== null) pushSeg(q, 3);
         break;
       }
       case 'duration': {
         if (session !== null) {
-          const dur = formatDurationSegment(session, color, nowMs);
+          const dur = formatDurationSegment(session, colorMode, nowMs);
           if (dur !== null) pushSeg(dur.text, dur.priority);
         }
         break;
       }
       case 'tps': {
         if (session !== null && !segSet.has('perf')) {
-          const tps = formatTpsSegment(session, color);
+          const tps = formatTpsSegment(session, colorMode);
           if (tps !== null) pushSeg(tps, 2);
         }
         break;
       }
       case 'perf': {
         if (session !== null) {
-          const perf = formatPerfSegment(session, color);
+          const perf = formatPerfSegment(session, colorMode);
           if (perf !== null) pushSeg(perf, 2);
         }
         break;
       }
       case 'cache': {
         if (session !== null) {
-          const cache = formatCacheSegment(session, color);
+          const cache = formatCacheSegment(session, colorMode);
           if (cache !== null) pushSeg(cache, 2);
         }
         break;
       }
       case 'activity': {
         if (session !== null) {
-          const act = formatActivitySegment(session, color, nowMs);
+          const act = formatActivitySegment(session, colorMode, nowMs);
           if (act !== null) pushSeg(act, session.activeTools.length > 0 || session.compacting ? 3 : 2);
         }
         break;
       }
       case 'skills': {
         if (session !== null) {
-          const sk = formatSkillsSegment(session, color);
+          const sk = formatSkillsSegment(session, colorMode);
           if (sk !== null) pushSeg(sk, session.turnActive ? 3 : 2);
         }
         break;
       }
       case 'mcps': {
         if (session !== null) {
-          const mcp = formatMcpsSegment(session, color);
+          const mcp = formatMcpsSegment(session, colorMode);
           if (mcp !== null) pushSeg(mcp.text, mcp.hasFailure ? 5 : 1);
         }
         break;
       }
       case 'rules': {
         if (session !== null) {
-          const rules = formatRulesSegment(session, color);
+          const rules = formatRulesSegment(session, colorMode);
           if (rules !== null) pushSeg(rules, 1);
         }
         break;
       }
       case 'agents': {
         if (session !== null) {
-          const ag = formatAgentsSegment(session, color);
+          const ag = formatAgentsSegment(session, colorMode);
           if (ag !== null) pushSeg(ag, 1);
         }
         break;
       }
       case 'todos': {
         if (session !== null) {
-          const td = formatTodosSegment(session, color);
+          const td = formatTodosSegment(session, colorMode);
           if (td !== null) pushSeg(td, 1);
         }
         break;
       }
       case 'alerts': {
         if (session !== null) {
-          const al = formatAlertsSegment(session, color, !segSet.has('mcps'), !segSet.has('activity'));
+          const al = formatAlertsSegment(session, colorMode, !segSet.has('mcps'), !segSet.has('activity'));
           if (al !== null) pushSeg(al, 5);
         }
         break;
       }
       case 'context': {
-        const ctx = formatContextCompact(payload, color);
+        const ctx = formatContextCompact(payload, colorMode);
         if (ctx !== null) pushSeg(ctx, 2);
         break;
       }
@@ -265,7 +273,7 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         if (config.showSnapshotLink && options.snapshotUrl !== undefined) {
           const cleanUrl = sanitizeTerminalText(options.snapshotUrl);
           if (cleanUrl.startsWith('file:///')) {
-            pushSeg(formatOsc8Link(magenta('snapshot', color), cleanUrl, color), 4);
+            pushSeg(formatOsc8Link(magenta('snapshot', colorMode), cleanUrl, colorMode), 4);
           }
         }
         break;
@@ -273,6 +281,6 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
     }
   }
 
-  const separator = dim(' | ', color);
+  const separator = ` ${gray('│', colorMode)} `;
   return joinSegmentsWithWidthLimit(segments, separator, config.maxLineWidth);
 }

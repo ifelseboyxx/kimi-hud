@@ -8,9 +8,9 @@ export const WATCH_PRESETS: readonly WatchPreset[] = ['full', 'compact', 'swarm'
 export const COST_CURRENCIES: readonly CostCurrency[] = ['usd', 'cny', 'both'];
 
 export const ALL_HUD_SEGMENTS: readonly HudSegmentId[] = [
-  'mode',
   'model',
   'thinking',
+  'mode',
   'alerts',
   'workspace',
   'git',
@@ -39,9 +39,9 @@ const SEGMENT_SET: ReadonlySet<string> = new Set(ALL_HUD_SEGMENTS);
 // and keep `alerts` near the front (0 cols when healthy) so host right-edge truncation never hides blocking alerts.
 export const PRESET_SEGMENTS: Readonly<Record<HudPreset, readonly HudSegmentId[]>> = {
   balanced: [
-    'mode',
     'model',
     'thinking',
+    'mode',
     'alerts',
     'workspace',
     'git',
@@ -52,12 +52,12 @@ export const PRESET_SEGMENTS: Readonly<Record<HudPreset, readonly HudSegmentId[]
     'cost',
     'snapshot',
   ],
-  compact: ['mode', 'model', 'thinking', 'alerts', 'workspace', 'git', 'duration', 'quota', 'snapshot'],
-  minimal: ['mode', 'model', 'workspace', 'git'],
+  compact: ['model', 'thinking', 'mode', 'alerts', 'workspace', 'git', 'duration', 'quota', 'snapshot'],
+  minimal: ['model', 'mode', 'workspace', 'git'],
   perf: [
-    'mode',
     'model',
     'thinking',
+    'mode',
     'alerts',
     'workspace',
     'git',
@@ -69,9 +69,9 @@ export const PRESET_SEGMENTS: Readonly<Record<HudPreset, readonly HudSegmentId[]
     'snapshot',
   ],
   full: [
-    'mode',
     'model',
     'thinking',
+    'mode',
     'alerts',
     'workspace',
     'git',

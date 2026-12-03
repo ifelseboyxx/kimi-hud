@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseKimiStatusLinePayload, shouldUseColor } from '../hud-pipeline.ts';
+import { parseKimiStatusLinePayload, resolveColorMode, shouldUseColor } from '../hud-pipeline.ts';
 import { PREVIEW_PAYLOAD } from '../render/format-statusline.ts';
 
 void describe('parseKimiStatusLinePayload', () => {
@@ -50,10 +50,16 @@ void describe('parseKimiStatusLinePayload', () => {
   });
 });
 
-void describe('shouldUseColor', () => {
-  void it('disables color under NO_COLOR or TERM=dumb', () => {
+void describe('shouldUseColor and resolveColorMode', () => {
+  void it('disables color under NO_COLOR or TERM=dumb and detects truecolor vs ansi16', () => {
     assert.equal(shouldUseColor({ TERM: 'xterm-256color' }), true);
     assert.equal(shouldUseColor({ NO_COLOR: '1', TERM: 'xterm-256color' }), false);
     assert.equal(shouldUseColor({ TERM: 'dumb' }), false);
+
+    assert.equal(resolveColorMode({ TERM: 'xterm-ghostty', COLORTERM: 'truecolor' }), 'truecolor');
+    assert.equal(resolveColorMode({ TERM: 'xterm-256color', COLORTERM: '24bit' }), 'truecolor');
+    assert.equal(resolveColorMode({ TERM: 'xterm-256color' }), 'ansi16');
+    assert.equal(resolveColorMode({ NO_COLOR: '1', COLORTERM: 'truecolor' }), 'none');
+    assert.equal(resolveColorMode({ TERM: 'dumb', COLORTERM: 'truecolor' }), 'none');
   });
 });
