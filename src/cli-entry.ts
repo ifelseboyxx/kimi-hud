@@ -13,7 +13,7 @@ import { formatQuotaRemainingPct, formatResetCountdown } from './core/quota.ts';
 import { renderStatusLine, runHudFromStdin, shouldUseColor } from './hud-pipeline.ts';
 import { createPreviewQuota, PREVIEW_PAYLOAD } from './render/format-statusline.ts';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 
 function printHelp(env: NodeJS.ProcessEnv = process.env): void {
   const kimiHome = resolveKimiHome(env);
