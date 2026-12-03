@@ -178,6 +178,8 @@ export interface GitRepoStatus {
 	readonly branch: string | null;
 	readonly detached: boolean;
 	readonly dirty: boolean;
+	readonly changedFiles?: number;
+	readonly conflictedCount?: number;
 	readonly stagedCount: number;
 	readonly unstagedCount: number;
 	readonly untrackedCount: number;

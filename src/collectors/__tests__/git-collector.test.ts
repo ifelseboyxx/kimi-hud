@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { collectGitStatus } from '../git-collector.ts';
+import { countBufferLines, countUntrackedLines, unquoteGitPath } from '../git-untracked.ts';
 
 void describe('git-collector', () => {
   void it('collects branch, dirty counts, and diff line totals with index-aware caching', () => {
@@ -28,9 +29,11 @@ void describe('git-collector', () => {
       assert.notEqual(status, null);
       assert.equal(status?.branch, 'main');
       assert.equal(status?.dirty, true);
+      assert.equal(status?.changedFiles, 2);
+      assert.equal(status?.conflictedCount, 0);
       assert.equal(status?.unstagedCount, 1);
       assert.equal(status?.untrackedCount, 1);
-      assert.equal(status?.addedLines, 2);
+      assert.equal(status?.addedLines, 3);
       assert.equal(status?.deletedLines, 1);
 
       // Cached hit returns same collectedAt timestamp within TTL.
@@ -114,6 +117,87 @@ void describe('git-collector', () => {
       assert.equal(existsSync(legacyMarker), false);
       assert.equal(existsSync(wtMarker), false);
       assert.equal(existsSync(escapedMarker), false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('deduplicates MM files and counts bounded untracked text lines across nested dirs and sub-cwds', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-git-untracked-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const repoDir = path.join(tmpDir, 'repo');
+      const outsideDir = path.join(tmpDir, 'outside');
+      mkdirSync(outsideDir, { recursive: true });
+      const outside = path.join(outsideDir, 'secret.txt');
+      const gitEnv = {
+        ...process.env,
+        HOME: tmpDir,
+        USERPROFILE: tmpDir,
+        GIT_CONFIG_NOSYSTEM: '1',
+      };
+      const runGit = (args: readonly string[]): void => {
+        execFileSync('git', args, { stdio: 'ignore', timeout: 5_000, env: gitEnv });
+      };
+      runGit(['init', '--template=', '-b', 'main', repoDir]);
+      runGit(['-C', repoDir, 'config', 'user.email', 'test@example.com']);
+      runGit(['-C', repoDir, 'config', 'user.name', 'Test User']);
+      writeFileSync(path.join(repoDir, 'a.txt'), 'keep\nold\n', 'utf8');
+      runGit(['-C', repoDir, 'add', 'a.txt']);
+      runGit(['-C', repoDir, 'commit', '-m', 'init']);
+
+      // MM file: staged + unstaged must count as 1 unique changed file.
+      writeFileSync(path.join(repoDir, 'a.txt'), 'keep\nstaged\n', 'utf8');
+      runGit(['-C', repoDir, 'add', 'a.txt']);
+      writeFileSync(path.join(repoDir, 'a.txt'), 'keep\nstaged\nunstaged\n', 'utf8');
+
+      const nested = path.join(repoDir, 'nested');
+      mkdirSync(nested);
+      writeFileSync(path.join(nested, 'new.ts'), 'one\ntwo\nthree\n', 'utf8');
+      writeFileSync(path.join(nested, '..env'), 'KEY=1\n', 'utf8');
+      writeFileSync(path.join(nested, 'bin.dat'), Buffer.from([0, 1, 2, 10]));
+      writeFileSync(path.join(nested, 'huge.txt'), 'x\n'.repeat(200_000), 'utf8');
+      writeFileSync(outside, 'secret1\nsecret2\n', 'utf8');
+      if (process.platform !== 'win32') {
+        symlinkSync(outside, path.join(nested, 'link.txt'));
+        symlinkSync(outsideDir, path.join(nested, 'dirlink'));
+      }
+
+      // Positive control: baseline valid untracked files succeed before testing symlink/traversal blocks.
+      assert.deepEqual(countUntrackedLines(repoDir, ['nested/new.ts', 'nested/..env']), {
+        addedLines: 4,
+        complete: true,
+      });
+      const relOutside = path.relative(repoDir, outside);
+      assert.deepEqual(
+        countUntrackedLines(repoDir, [
+          'nested/new.ts',
+          'nested/..env',
+          'nested/link.txt',
+          'nested/dirlink/secret.txt',
+          relOutside,
+        ]),
+        { addedLines: 4, complete: true },
+      );
+      assert.deepEqual(countUntrackedLines(repoDir, ['nested/new.ts'], Date.now() - 1), {
+        addedLines: 0,
+        complete: false,
+      });
+
+      const nonBmp = String.fromCodePoint(0x20000);
+      assert.equal(unquoteGitPath('"\\344\\270\\255\\346\\226\\207.txt"'), '中文.txt');
+      assert.equal(unquoteGitPath(`"tab\\t${nonBmp}.txt"`), `tab\t${nonBmp}.txt`);
+      assert.equal(countBufferLines(Buffer.from('a\nb')), 2);
+      assert.equal(countBufferLines(Buffer.from([0x61, 0x00, 0x0a])), 0);
+
+      const status = collectGitStatus({ cwd: nested, kimiHome, ttlMs: 0, timeoutMs: 2_000, nowMs: 10_000 });
+      assert.notEqual(status, null);
+      assert.equal(status?.changedFiles, process.platform === 'win32' ? 5 : 7);
+      assert.equal(status?.stagedCount, 1);
+      assert.equal(status?.unstagedCount, 1);
+      assert.equal(status?.untrackedCount, process.platform === 'win32' ? 4 : 6);
+      assert.equal(status?.addedLines, 6);
+      assert.equal(status?.deletedLines, 1);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

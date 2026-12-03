@@ -10,8 +10,9 @@ import {
 import { isFiniteNum, isPlainObject, nonEmptyStr, nonNegInt, stripUnsafeKeys } from '../core/guards.ts';
 import { resolveGitCachePath } from '../core/paths.ts';
 import type { CollectGitOptions, GitRepoStatus } from '../types.ts';
+import { countUntrackedLines, extractUntrackedPaths, parseNumstatTotals, parsePorcelainV2 } from './git-untracked.ts';
 
-const GIT_CACHE_VERSION = 1;
+const GIT_CACHE_VERSION = 2;
 const DEFAULT_GIT_TIMEOUT_MS = 120;
 const DEFAULT_GIT_TTL_MS = 3_000;
 const MIN_SUBPROCESS_BUDGET_MS = 20;
@@ -27,6 +28,10 @@ const SAFE_GIT_PREFIX_ARGS: readonly string[] = [
   'core.fsmonitor=false',
   '-c',
   'core.untrackedCache=false',
+  '-c',
+  'core.quotePath=false',
+  '-c',
+  'status.relativePaths=false',
   '-c',
   `core.hooksPath=${NULL_DEVICE}`,
   '-c',
@@ -151,6 +156,8 @@ function readHeadBranchFallback(meta: GitDirMetadata, nowMs: number): GitRepoSta
       branch,
       detached,
       dirty: false,
+      changedFiles: 0,
+      conflictedCount: 0,
       stagedCount: 0,
       unstagedCount: 0,
       untrackedCount: 0,
@@ -274,63 +281,6 @@ function applyFilterNeutralizationEnv(
   return nextEnv;
 }
 
-function parsePorcelainV2(output: string): {
-  readonly branch: string | null;
-  readonly detached: boolean;
-  readonly stagedCount: number;
-  readonly unstagedCount: number;
-  readonly untrackedCount: number;
-  readonly ahead: number;
-  readonly behind: number;
-} {
-  let branch: string | null = null;
-  let detached = false;
-  let stagedCount = 0;
-  let unstagedCount = 0;
-  let untrackedCount = 0;
-  let ahead = 0;
-  let behind = 0;
-
-  for (const line of output.split(/\r?\n/)) {
-    if (line.startsWith('# branch.head ')) {
-      const head = line.slice('# branch.head '.length).trim();
-      if (head === '(detached)') detached = true;
-      else if (head.length > 0) branch = head;
-    } else if (line.startsWith('# branch.ab ')) {
-      const match = /\+(\d+)\s+-(\d+)/.exec(line);
-      if (match?.[1] && match[2]) {
-        ahead = Number.parseInt(match[1], 10);
-        behind = Number.parseInt(match[2], 10);
-      }
-    } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
-      const xy = line.slice(2, 4);
-      if ((xy[0] ?? '.') !== '.') stagedCount += 1;
-      if ((xy[1] ?? '.') !== '.') unstagedCount += 1;
-    } else if (line.startsWith('u ')) {
-      stagedCount += 1;
-      unstagedCount += 1;
-    } else if (line.startsWith('? ')) {
-      untrackedCount += 1;
-    }
-  }
-
-  return { branch, detached, stagedCount, unstagedCount, untrackedCount, ahead, behind };
-}
-
-function parseNumstatTotals(output: string): { readonly added: number; readonly deleted: number } {
-  let added = 0;
-  let deleted = 0;
-  for (const line of output.split(/\r?\n/)) {
-    if (line.trim().length === 0) continue;
-    const parts = line.split('\t');
-    const a = parts[0];
-    const d = parts[1];
-    if (a !== undefined && /^\d+$/.test(a)) added += Number.parseInt(a, 10);
-    if (d !== undefined && /^\d+$/.test(d)) deleted += Number.parseInt(d, 10);
-  }
-  return { added, deleted };
-}
-
 function runGitReadOnly(
   cwd: string,
   args: readonly string[],
@@ -370,6 +320,8 @@ function loadCachedGitEntry(cachePath: string, resolvedCwd: string): CachedGitEn
       branch: nonEmptyStr(st.branch) ?? null,
       detached: st.detached === true,
       dirty: st.dirty === true,
+      changedFiles: nonNegInt(st.changedFiles),
+      conflictedCount: nonNegInt(st.conflictedCount),
       stagedCount: nonNegInt(st.stagedCount),
       unstagedCount: nonNegInt(st.unstagedCount),
       untrackedCount: nonNegInt(st.untrackedCount),
@@ -415,7 +367,12 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     return cached?.status ?? readHeadBranchFallback(meta, nowMs);
   }
 
-  const statusOut = runGitReadOnly(resolvedCwd, ['status', '--porcelain=v2', '--branch'], remaining(), env);
+  const statusOut = runGitReadOnly(
+    resolvedCwd,
+    ['status', '--porcelain=v2', '--branch', '--untracked-files=all'],
+    remaining(),
+    env,
+  );
   if (statusOut === null) {
     return cached?.status ?? readHeadBranchFallback(meta, nowMs);
   }
@@ -428,7 +385,7 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
   if (parsed.unstagedCount > 0) {
     const unstagedOut = runGitReadOnly(
       resolvedCwd,
-      ['diff', '--no-ext-diff', '--no-textconv', '--numstat'],
+      ['diff', '--no-ext-diff', '--no-textconv', '--no-relative', '--numstat'],
       remaining(),
       env,
     );
@@ -443,7 +400,7 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
   if (parsed.stagedCount > 0) {
     const stagedOut = runGitReadOnly(
       resolvedCwd,
-      ['diff', '--no-ext-diff', '--no-textconv', '--cached', '--numstat'],
+      ['diff', '--no-ext-diff', '--no-textconv', '--no-relative', '--cached', '--numstat'],
       remaining(),
       env,
     );
@@ -455,12 +412,19 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
       diffComplete = false;
     }
   }
+  if (parsed.untrackedCount > 0) {
+    const untrackedStats = countUntrackedLines(meta.repoRoot, extractUntrackedPaths(statusOut), deadlineMs);
+    addedLines += untrackedStats.addedLines;
+    if (!untrackedStats.complete) diffComplete = false;
+  }
 
-  const dirty = parsed.stagedCount > 0 || parsed.unstagedCount > 0 || parsed.untrackedCount > 0;
+  const dirty = parsed.changedFiles > 0;
   const status: GitRepoStatus = {
     branch: parsed.branch,
     detached: parsed.detached,
     dirty,
+    changedFiles: parsed.changedFiles,
+    conflictedCount: parsed.conflictedCount,
     stagedCount: parsed.stagedCount,
     unstagedCount: parsed.unstagedCount,
     untrackedCount: parsed.untrackedCount,

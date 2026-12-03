@@ -12,6 +12,7 @@ import type {
   WatchRenderOptions,
 } from '../types.ts';
 import { bold, cyan, dim, green, magenta, red, truncateAnsi, visibleWidth, yellow } from './ansi.ts';
+import { resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
 
 function fmtCompactNum(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -115,8 +116,11 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
   if (want('git') && git !== null) {
     const branch = git.detached ? '@HEAD' : sanitizeTerminalText(git.branch ?? 'unborn');
     const dirtyTag = git.dirty ? yellow('dirty', color) : green('clean', color);
+    const files = resolveChangedFiles(git);
+    const conflicted = resolveConflictedCount(git);
+    const conflictTag = conflicted > 0 ? ` ${red(`=${String(conflicted)}`, color)}` : '';
     lines.push(
-      `${bold('Git', color)}      ${green(branch, color)} (${dirtyTag}) | S:${String(git.stagedCount)} M:${String(git.unstagedCount)} ?:${String(git.untrackedCount)} | ${green(`+${String(git.addedLines)}`, color)} ${red(`-${String(git.deletedLines)}`, color)} | ^${String(git.ahead)} v${String(git.behind)}`,
+      `${bold('Git', color)}      ${green(branch, color)} (${dirtyTag}${conflictTag}) | ${yellow(`${String(files)}f`, color)} (S:${String(git.stagedCount)} M:${String(git.unstagedCount)} ?:${String(git.untrackedCount)}) | ${green(`+${String(git.addedLines)}`, color)} ${red(`-${String(git.deletedLines)}`, color)} | ^${String(git.ahead)} v${String(git.behind)}`,
     );
   }
 

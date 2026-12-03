@@ -134,10 +134,25 @@ function formatCompactLineCount(count: number): string {
   return `${String(Math.round(count / COMPACT_M_UNIT))}M`;
 }
 
+export function resolveChangedFiles(git: GitRepoStatus): number {
+  if (git.changedFiles !== undefined && Number.isFinite(git.changedFiles) && git.changedFiles >= 0) {
+    return Math.floor(git.changedFiles);
+  }
+  return Math.max(git.stagedCount, git.unstagedCount) + git.untrackedCount;
+}
+
+export function resolveConflictedCount(git: GitRepoStatus): number {
+  if (git.conflictedCount !== undefined && Number.isFinite(git.conflictedCount) && git.conflictedCount > 0) {
+    return Math.floor(git.conflictedCount);
+  }
+  return 0;
+}
+
 export function formatGitSegment(
   payloadBranch: string | null,
   git: GitRepoStatus | null | undefined,
   color: ColorInput,
+  compact = false,
 ): string | null {
   const headLabel =
     git?.detached === true
@@ -148,23 +163,38 @@ export function formatGitSegment(
         })();
   if (headLabel.length === 0) return null;
 
-  const dirtyMark = git?.dirty === true ? yellow('*', color) : '';
-  const parts: string[] = [`${cyan('git:(', color)}${green(headLabel, color)}${dirtyMark}${cyan(')', color)}`];
+  const changedFiles = git !== null && git !== undefined ? resolveChangedFiles(git) : 0;
+  const conflicted = git !== null && git !== undefined ? resolveConflictedCount(git) : 0;
+  const innerParts: string[] = [];
+  if (conflicted > 0) innerParts.push(red(`=${String(conflicted)}`, color));
+  if (!compact && git !== null && git !== undefined && (git.ahead > 0 || git.behind > 0)) {
+    const sync: string[] = [];
+    if (git.ahead > 0) sync.push(cyan(`↑${String(git.ahead)}`, color));
+    if (git.behind > 0) sync.push(magenta(`↓${String(git.behind)}`, color));
+    innerParts.push(sync.join(''));
+  }
+  const innerSuffix =
+    innerParts.length > 0
+      ? ` ${innerParts.join(' ')}`
+      : changedFiles === 0 && git?.dirty === true
+        ? yellow('*', color)
+        : '';
+
+  const parts: string[] = [`${cyan('git:(', color)}${green(headLabel, color)}${innerSuffix}${cyan(')', color)}`];
 
   if (git !== null && git !== undefined) {
-    const addedLines = Number.isFinite(git.addedLines) ? Math.floor(git.addedLines) : 0;
-    const deletedLines = Number.isFinite(git.deletedLines) ? Math.floor(git.deletedLines) : 0;
-    if (addedLines > 0 || deletedLines > 0) {
-      const diffParts: string[] = [];
-      if (addedLines > 0) diffParts.push(green(`+${formatCompactLineCount(addedLines)}`, color));
-      if (deletedLines > 0) diffParts.push(red(`-${formatCompactLineCount(deletedLines)}`, color));
-      parts.push(diffParts.join(' '));
+    if (changedFiles > 0) {
+      parts.push(yellow(`${String(changedFiles)}f`, color));
     }
-    if (git.ahead > 0 || git.behind > 0) {
-      const sync: string[] = [];
-      if (git.ahead > 0) sync.push(cyan(`↑${String(git.ahead)}`, color));
-      if (git.behind > 0) sync.push(magenta(`↓${String(git.behind)}`, color));
-      parts.push(sync.join(''));
+    if (!compact) {
+      const addedLines = Number.isFinite(git.addedLines) ? Math.floor(git.addedLines) : 0;
+      const deletedLines = Number.isFinite(git.deletedLines) ? Math.floor(git.deletedLines) : 0;
+      if (addedLines > 0 || deletedLines > 0) {
+        const diffParts: string[] = [];
+        if (addedLines > 0) diffParts.push(green(`+${formatCompactLineCount(addedLines)}`, color));
+        if (deletedLines > 0) diffParts.push(red(`-${formatCompactLineCount(deletedLines)}`, color));
+        parts.push(diffParts.join(' '));
+      }
     }
   }
 

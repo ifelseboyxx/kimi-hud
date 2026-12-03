@@ -162,8 +162,9 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         break;
       }
       case 'workspace': {
+        const compactGit = config.maxLineWidth !== undefined && config.maxLineWidth < 100;
         const workspace = sanitizeTerminalText(formatWorkspaceLabel(payload.cwd));
-        const gitChunk = segSet.has('git') ? formatGitSegment(payload.gitBranch, git, colorMode) : null;
+        const gitChunk = segSet.has('git') ? formatGitSegment(payload.gitBranch, git, colorMode, compactGit) : null;
         if (segSet.has('git')) emitted.add('git');
         const locParts: string[] = [];
         if (workspace.length > 0) locParts.push(bold(blue(workspace, colorMode), colorMode));
@@ -172,7 +173,8 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         break;
       }
       case 'git': {
-        const gitChunk = formatGitSegment(payload.gitBranch, git, colorMode);
+        const compactGit = config.maxLineWidth !== undefined && config.maxLineWidth < 100;
+        const gitChunk = formatGitSegment(payload.gitBranch, git, colorMode, compactGit);
         if (gitChunk !== null) pushSeg(gitChunk, 3);
         break;
       }

@@ -29,7 +29,7 @@ Because Kimi Code CLI's `[status_line].command` currently replaces **line 1 only
 Inside Kimi Code CLI, `kimi-hud` renders line 1 above Kimi Code's built-in line 2. Because Kimi Code CLI right-truncates line 1 without passing terminal width, the default `balanced` preset stays intentionally restrained — prioritizing high-frequency signals not already shown in the TUI, placing `alerts` near the front (0 columns when healthy), and keeping full details one click away in `snapshot`, `inspect`, `watch`, or `--preset full`:
 
 ```text
- [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main*) +48 -12 ↑1 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
+ [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main ↑1) 2f +48 -12 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 
@@ -39,7 +39,7 @@ For full multi-row diagnostics side-by-side in a split pane, run `kimi-hud watch
  KIMI HUD · ses-20261128
  ----------------------------------------------------------------------------------------
  Context  [kimi-code/k3.1-pro] think:high | ctx:110.0k tok | dir:kimi-hud | auto
- Git      main (dirty) | S:1 M:1 ?:0 | +48 -12 | ^1 v0
+ Git      main (dirty) | 2f (S:1 M:1 ?:0) | +48 -12 | ^1 v0
  Quota    5h: 73% left (2h14m) | 7d: 74% left (4d6h)
  Cost     ~$0.185 / ¥1.34 | total:148.0k (in:18.0k cache:120.0k/87% out:10.0k)
  Perf     TTFT 410ms (avg 430ms) | 86 tok/s (avg 78) | turn:active (1m24s) | exec 18m37s
@@ -54,7 +54,7 @@ For full multi-row diagnostics side-by-side in a split pane, run `kimi-hud watch
 ```
 
 - **Identity & Mode (`mode`, `model`, `thinking`)** — permission/runtime badges (`auto`, `yolo`, `plan`, `swarm`, `tower`), active model alias, and thinking effort (`low` / `medium` / `high` / `xhigh` / `max`)
-- **Workspace & Git (`workspace`, `git`)** — repo folder plus cached non-locking Git status (`git:(branch*)`, `+N -M` tracked diff lines, `+N^-Mv` ahead/behind, neutralizing repo-local hooks/filters/textconv and disabling partial-clone lazy fetches)
+- **Workspace & Git (`workspace`, `git`)** — repo folder plus cached non-locking Git status (`git:(branch =N ↑A↓B) Nf +X -Y` with conflict count `=N` when present, deduplicated changed file count `Nf`, compact `+N -M` line counts including bounded untracked text files, degrading to `git:(branch) Nf` when `maxLineWidth < 100`; neutralizes repo-local hooks/filters/textconv and disables partial-clone lazy fetches)
 - **Duration, Speed, Cache, Quota & Cost (`duration`, `tps`, `perf`, `cache`, `quota`, `cost`)** — live **execution duration** (`◐ 1m24s` ticking while a turn runs, `✓ 31s` / `! 1h09m` after completion, plus cumulative turn duration and per-tool / per-subagent timings in `inspect`, `watch`, and snapshots), compact streaming speed (`tps` → `86tok/s` in daily default, or `perf` → `TTFT 410ms 86tok/s` with automatic dedup when both are active), cache hit ratio (`cache 87%`, highlighted green at `>= 50%`), live **5h rolling & 7d weekly plan quota** (`5h 73%(2h14m) · 7d 74%(4d6h)` with color thresholds and stale dimming, backed by async cached `/coding/v1/usages`), and 100% offline USD / CNY session cost (`~` when estimated)
 - **Front-Protected Alerts, Optional Activity Chips & Snapshot (`alerts`, `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, `snapshot`)** — `alerts` sits near the front at 0 columns when healthy and surfaces `APPROVAL(N)`, `retry#N`, plus automatic `MCP!(N)` / `compacting` warnings whenever `mcps` / `activity` are omitted; opt into `activity` (running tools with elapsed time once `>= 1s`), `skills` (`skill:ask-matt`), `mcps` (`mcp:2` / `mcp:1/2!`), `rules` (`AGENTS.md:N`), `agents`, and `todos` individually via `--enable` or all at once via `--preset full`, plus a digest-gated clickable OSC 8 `snapshot` link opening the local `0o600` Markdown snapshot
 

@@ -59,6 +59,8 @@ export const SAMPLE_PREVIEW_GIT: GitRepoStatus = {
   branch: 'main',
   detached: false,
   dirty: true,
+  changedFiles: 2,
+  conflictedCount: 0,
   stagedCount: 1,
   unstagedCount: 1,
   untrackedCount: 0,

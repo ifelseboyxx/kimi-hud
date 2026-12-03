@@ -4,6 +4,7 @@ import { formatCostLabel } from '../core/pricing.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
 import { sanitizeTerminalText } from '../core/terminal-text.ts';
 import type { SnapshotRenderInput } from '../types.ts';
+import { resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
 
 function fmtNum(n: number): string {
   return n.toLocaleString('en-US');
@@ -94,8 +95,11 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
     lines.push('', '## Git', '');
     const branchLabel = git.detached ? '`(detached HEAD)`' : formatMarkdownCodeSpan(git.branch, '(unborn)');
     lines.push(`- **Branch**: ${branchLabel} (${git.dirty ? 'dirty' : 'clean'})`);
+    const files = resolveChangedFiles(git);
+    const conflicted = resolveConflictedCount(git);
+    const conflictPart = conflicted > 0 ? `, conflicted=${String(conflicted)}` : '';
     lines.push(
-      `- **Changes**: staged=${String(git.stagedCount)}, unstaged=${String(git.unstagedCount)}, untracked=${String(git.untrackedCount)}, diff=+${String(git.addedLines)}/-${String(git.deletedLines)}`,
+      `- **Changes**: files=${String(files)}${conflictPart}, staged=${String(git.stagedCount)}, unstaged=${String(git.unstagedCount)}, untracked=${String(git.untrackedCount)}, diff=+${String(git.addedLines)}/-${String(git.deletedLines)}`,
     );
     if (git.ahead > 0 || git.behind > 0) {
       lines.push(`- **Upstream**: ahead ${String(git.ahead)}, behind ${String(git.behind)}`);

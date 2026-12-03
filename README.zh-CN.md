@@ -29,7 +29,7 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
 在 Kimi Code CLI 中，`kimi-hud` 渲染在宿主内置第 2 行正上方。由于宿主仅提供单行且从右侧硬截断（不传终端列宽），默认 `balanced` 预设按第一性原理保持克制——只把高频且正文/第 2 行未直接展示的核心状态留在第 1 行，把 `alerts` 前置（正常态占 0 列宽），所有低频与长尾明细仍完整保留在 `snapshot`、`inspect`、`watch` 与 `--preset full` 中：
 
 ```text
- [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main*) +48 -12 ↑1 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
+ [K3.1 Pro ◕ high] │ ⏵ auto │ kimi-hud git:(main ↑1) 2f +48 -12 │ ◐ 1m24s │ 86tok/s │ cache 87% │ 5h 73%(2h14m) · 7d 74%(4d6h) │ ~$0.185 │ snapshot
  ctrl+o expand                                                                                context: 42% (110k/262k)
 ```
 
@@ -39,7 +39,7 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
  KIMI HUD · ses-20261128
  ----------------------------------------------------------------------------------------
  Context  [kimi-code/k3.1-pro] think:high | ctx:110.0k tok | dir:kimi-hud | auto
- Git      main (dirty) | S:1 M:1 ?:0 | +48 -12 | ^1 v0
+ Git      main (dirty) | 2f (S:1 M:1 ?:0) | +48 -12 | ^1 v0
  Quota    5h: 73% left (2h14m) | 7d: 74% left (4d6h)
  Cost     ~$0.185 / ¥1.34 | total:148.0k (in:18.0k cache:120.0k/87% out:10.0k)
  Perf     TTFT 410ms (avg 430ms) | 86 tok/s (avg 78) | turn:active (1m24s) | exec 18m37s
@@ -54,7 +54,7 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
 ```
 
 - **身份与模式（`mode`、`model`、`thinking`）** — 权限与运行态标记（`auto`、`yolo`、`plan`、`swarm`、`tower`）、当前模型别名与思考强度（`low` / `medium` / `high` / `xhigh` / `max`）
-- **工作区与 Git（`workspace`、`git`）** — 仓库目录与带缓存的无锁 Git 状态（`git:(branch*)`、`+N -M` 变更行数与 `+N^-Mv` 领先/落后提交数；自动中和仓库级 hooks/filters/textconv 并禁止部分克隆按需联网取对象）
+- **工作区与 Git（`workspace`、`git`）** — 仓库目录与带缓存的无锁 Git 状态（`git:(branch =N ↑A↓B) Nf +X -Y`，括号内展示冲突 `=N` 与远端 `↑↓`，括号外展示去重改动文件数 `Nf` 及含安全上限未跟踪文本文件的紧凑 `+N -M` 变更行数，`maxLineWidth < 100` 时自动降级为 `git:(branch) Nf`；自动中和仓库级 hooks/filters/textconv 并禁止部分克隆按需联网取对象）
 - **执行耗时、吞吐、缓存、额度与费用（`duration`、`tps`、`perf`、`cache`、`quota`、`cost`）** — 实时 **执行耗时**（回合执行中青色实时计时 `◐ 1m24s`，结束后展示上轮耗时 `✓ 31s` / 异常 `! 1h09m`，并在 `inspect`、`watch` 与快照中一并展示累计执行耗时与工具/子代理耗时）、紧凑流式速度（`tps` 默认仅输出 `86tok/s`，切到 `perf` 输出 `TTFT 410ms 86tok/s` 且两者同开自动去重）、缓存命中率（`cache 87%`，命中率 `>= 50%` 绿色高亮）、实时 **5 小时滚动与 7 天周套餐剩余额度**（`5h 73%(2h14m) · 7d 74%(4d6h)`，按余量自动绿/黄/红着色并支持离线过期灰显，后台异步缓存官方 `/coding/v1/usages`），以及 100% 离线美元 / 人民币会话费用估算（估算值带 `~` 前缀）
 - **前置异常告警、按需展开片段与快照（`alerts`、`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`snapshot`）** — `alerts` 前置在模型后方（正常态 0 列宽），异常时高亮 `APPROVAL(N)`、`retry#N`，并在未显示 `mcps` / `activity` 时自动接管 `MCP!(N)` 与 `compacting` 提示；活跃工具（耗时 `>= 1s` 自动附带实时耗时）、最近激活 Skill（`skill:ask-matt`）、MCP 计数（`mcp:2` / `mcp:1/2!`）、可选 `AGENTS.md:N` 规则计数、子代理/Swarm 与待办进度均可通过 `--enable` 单项开启或 `--preset full` 一键全开，行尾同时保留可点击 OSC 8 `snapshot` 链接（打开本地 `0o600` Markdown 完整快照）
 

@@ -142,7 +142,8 @@ void describe('dist bundles smoke tests', () => {
       assert.equal(out.includes('\x1b[2m'), false);
       assert.ok(out.includes('\x1b[38;2;250;204;21m◕ high\x1b[39m'));
       assert.ok(out.includes('feat-hud'));
-      assert.ok(out.includes('*'));
+      assert.ok(out.includes('1f'));
+      assert.ok(out.includes('+1'));
       assert.ok(out.includes('✓'));
       assert.ok(out.includes('12s'));
       assert.ok(out.includes('60tok/s'));

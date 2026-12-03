@@ -106,6 +106,8 @@ const SAMPLE_GIT: GitRepoStatus = {
   branch: 'feat/hud',
   detached: false,
   dirty: true,
+  changedFiles: 4,
+  conflictedCount: 0,
   stagedCount: 1,
   unstagedCount: 2,
   untrackedCount: 1,
@@ -128,7 +130,7 @@ void describe('pure renderers', () => {
     assert.ok(balanced.includes('⏵ auto swarm'));
     assert.ok(balanced.includes('[K3 ◕ high]'));
     assert.ok(balanced.includes('APPROVAL(1)'));
-    assert.ok(balanced.indexOf('APPROVAL(1)') < balanced.indexOf('git:(feat/hud*) +42 -7 ↑2'));
+    assert.ok(balanced.indexOf('APPROVAL(1)') < balanced.indexOf('git:(feat/hud ↑2) 4f +42 -7'));
     assert.ok(balanced.includes('65tok/s'));
     assert.ok(balanced.includes('cache 80%'));
     assert.ok(balanced.includes('$0.017'));
@@ -154,7 +156,7 @@ void describe('pure renderers', () => {
     assert.ok(full.includes('⏵ auto swarm'));
     assert.ok(full.includes('[K3 ◕ high]'));
     assert.ok(full.includes('APPROVAL(1)'));
-    assert.ok(full.includes('git:(feat/hud*) +42 -7 ↑2'));
+    assert.ok(full.includes('git:(feat/hud ↑2) 4f +42 -7'));
     assert.ok(full.includes('65tok/s'));
     assert.ok(full.includes('cache 80%'));
     assert.ok(full.includes('$0.017'));
@@ -173,7 +175,7 @@ void describe('pure renderers', () => {
       config: { preset: 'compact', costCurrency: 'usd' },
     });
     assert.ok(compact.includes('APPROVAL(1)'));
-    assert.ok(compact.includes('git:(feat/hud*) +42 -7 ↑2'));
+    assert.ok(compact.includes('git:(feat/hud ↑2) 4f +42 -7'));
     assert.equal(compact.includes('tok/s'), false);
     assert.equal(compact.includes('cache '), false);
     assert.equal(compact.includes('$0.017'), false);
@@ -246,7 +248,7 @@ void describe('pure renderers', () => {
     });
     assert.ok(compactingBalanced.includes('compacting'));
     assert.ok(compactingBalanced.includes('MCP!(1)'));
-    assert.ok(compactingBalanced.indexOf('compacting') < compactingBalanced.indexOf('git:(feat/hud*)'));
+    assert.ok(compactingBalanced.indexOf('compacting') < compactingBalanced.indexOf('git:(feat/hud ↑2) 4f'));
 
     const compactingFull = formatStatusLine(PREVIEW_PAYLOAD, {
       color: false,
@@ -290,7 +292,7 @@ void describe('pure renderers', () => {
       { ...PREVIEW_PAYLOAD, gitBranch: 'old-branch' },
       { color: false, git: { ...SAMPLE_GIT, branch: null, detached: true } },
     );
-    assert.ok(detachedLine.includes('git:(@HEAD*)'));
+    assert.ok(detachedLine.includes('git:(@HEAD ↑2) 4f'));
     assert.equal(detachedLine.includes('old-branch'), false);
 
     const mdBacktick = formatSessionSnapshotMarkdown({
@@ -404,16 +406,30 @@ void describe('pure renderers', () => {
         config: { preset: 'minimal', segments: ['git'] },
       });
 
-    assert.equal(renderGit(999, 12), 'git:(feat/hud*) +999 -12');
-    assert.equal(renderGit(1_000, 3_549), 'git:(feat/hud*) +1.0k -3.5k');
-    assert.equal(renderGit(9_949, 9_950), 'git:(feat/hud*) +9.9k -10k');
-    assert.equal(renderGit(20_249, 13_445), 'git:(feat/hud*) +20k -13k');
-    assert.equal(renderGit(999_499, 999_500), 'git:(feat/hud*) +999k -1.0M');
-    assert.equal(renderGit(1_240_000, 9_949_999), 'git:(feat/hud*) +1.2M -9.9M');
-    assert.equal(renderGit(9_950_000, 12_345_678), 'git:(feat/hud*) +10M -12M');
-    assert.equal(renderGit(999.9, 0), 'git:(feat/hud*) +999');
-    assert.equal(renderGit(0, 0), 'git:(feat/hud*)');
-    assert.equal(renderGit(Number.POSITIVE_INFINITY, Number.NaN), 'git:(feat/hud*)');
+    assert.equal(renderGit(999, 12), 'git:(feat/hud) 4f +999 -12');
+    assert.equal(renderGit(1_000, 3_549), 'git:(feat/hud) 4f +1.0k -3.5k');
+    assert.equal(renderGit(9_949, 9_950), 'git:(feat/hud) 4f +9.9k -10k');
+    assert.equal(renderGit(20_249, 13_445), 'git:(feat/hud) 4f +20k -13k');
+    assert.equal(renderGit(999_499, 999_500), 'git:(feat/hud) 4f +999k -1.0M');
+    assert.equal(renderGit(1_240_000, 9_949_999), 'git:(feat/hud) 4f +1.2M -9.9M');
+    assert.equal(renderGit(9_950_000, 12_345_678), 'git:(feat/hud) 4f +10M -12M');
+    assert.equal(renderGit(999.9, 0), 'git:(feat/hud) 4f +999');
+    assert.equal(renderGit(0, 0), 'git:(feat/hud) 4f');
+    assert.equal(renderGit(Number.POSITIVE_INFINITY, Number.NaN), 'git:(feat/hud) 4f');
+
+    const conflicted = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      git: { ...SAMPLE_GIT, conflictedCount: 2 },
+      config: { preset: 'minimal', segments: ['git'] },
+    });
+    assert.equal(conflicted, 'git:(feat/hud =2 ↑2) 4f +42 -7');
+
+    const narrow = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      git: { ...SAMPLE_GIT, conflictedCount: 2 },
+      config: { preset: 'minimal', segments: ['git'], maxLineWidth: 90 },
+    });
+    assert.equal(narrow, 'git:(feat/hud =2) 4f');
   });
 
   void it('keeps exact git diff line counts in inspector and markdown snapshot', () => {

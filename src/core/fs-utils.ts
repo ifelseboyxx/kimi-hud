@@ -58,6 +58,14 @@ export function lstatIfPresentSync(filePath: string): Stats | null {
   }
 }
 
+export function realpathIfPresentSync(filePath: string): string | null {
+  try {
+    return realpathSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
 export function decodeStrictUtf8(buffer: Uint8Array): string {
   return UTF8_FATAL_DECODER.decode(buffer);
 }
@@ -71,20 +79,22 @@ export function readBufferSafeSync(filePath: string, options: StrictReadOptions 
   const refuseSymlink = options.refuseSymlink ?? false;
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_READ_BYTES;
 
+  let preStat: Stats | null = null;
   if (refuseSymlink) {
-    const lst = lstatIfPresentSync(filePath);
-    if (lst === null) return null;
-    if (lst.isSymbolicLink()) {
+    preStat = lstatIfPresentSync(filePath);
+    if (preStat === null) return null;
+    if (preStat.isSymbolicLink()) {
       throw new Error(`Refusing to read symlink: ${filePath}`);
     }
-    if (!lst.isFile()) {
+    if (!preStat.isFile()) {
       throw new Error(`Refusing to read non-regular file: ${filePath}`);
     }
   }
 
   let flags = fsConstants.O_RDONLY;
-  if (refuseSymlink && typeof fsConstants.O_NOFOLLOW === 'number') {
-    flags |= fsConstants.O_NOFOLLOW;
+  if (refuseSymlink && process.platform !== 'win32') {
+    if (typeof fsConstants.O_NOFOLLOW === 'number') flags |= fsConstants.O_NOFOLLOW;
+    if (typeof fsConstants.O_NONBLOCK === 'number') flags |= fsConstants.O_NONBLOCK;
   }
 
   let fd: number;
@@ -99,6 +109,9 @@ export function readBufferSafeSync(filePath: string, options: StrictReadOptions 
     const st = fstatSync(fd);
     if (!st.isFile()) {
       throw new Error(`Refusing to read non-regular file: ${filePath}`);
+    }
+    if (preStat !== null && (st.dev !== preStat.dev || st.ino !== preStat.ino)) {
+      throw new Error(`Refusing to read replaced file: ${filePath}`);
     }
     if (st.size > maxBytes) {
       throw new Error(`File exceeds maximum allowed size (${maxBytes} bytes): ${filePath}`);
