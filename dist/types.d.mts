@@ -23,6 +23,7 @@ export interface KimiStatusLinePayload {
 	readonly maxContextTokens: number;
 	readonly sessionId: string;
 	readonly version: string;
+	readonly thinkingEffort?: string | null;
 	readonly quota?: QuotaSnapshot | null;
 }
 export type HudPreset = "balanced" | "compact" | "minimal" | "perf" | "full";
@@ -199,6 +200,7 @@ export interface RenderStatusLineOptions {
 	readonly snapshotUrl?: string;
 	readonly config?: Partial<HudConfig>;
 	readonly session?: SessionMetrics | null;
+	readonly thinkingEffort?: string | null;
 	readonly git?: GitRepoStatus | null;
 	readonly quota?: QuotaSnapshot | null;
 	readonly nowMs?: number;
@@ -348,6 +350,7 @@ export interface HudPipelineOptions {
 export interface SnapshotRenderInput {
 	readonly payload?: KimiStatusLinePayload | null;
 	readonly session?: SessionMetrics | null;
+	readonly thinkingEffort?: string | null;
 	readonly git?: GitRepoStatus | null;
 	readonly quota?: QuotaSnapshot | null;
 	readonly currency?: CostCurrency;
@@ -355,6 +358,7 @@ export interface SnapshotRenderInput {
 }
 export interface InspectorRenderInput {
 	readonly session: SessionMetrics | null;
+	readonly thinkingEffort?: string | null;
 	readonly git: GitRepoStatus | null;
 	readonly quota?: QuotaSnapshot | null;
 	readonly cwd: string;

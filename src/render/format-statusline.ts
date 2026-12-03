@@ -1,3 +1,4 @@
+import { nonEmptyStr } from '../core/guards.ts';
 import { DEFAULT_HUD_CONFIG, normalizeHudConfig, resolveEffectiveSegments } from '../core/hud-config.ts';
 import { formatWorkspaceLabel } from '../core/paths.ts';
 import { formatCostLabel } from '../core/pricing.ts';
@@ -110,6 +111,11 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
   const effectiveSegments = resolveEffectiveSegments(config, options.includeContext);
   const segSet = new Set<HudSegmentId>(effectiveSegments);
   const session = options.session ?? null;
+  const resolvedEffort =
+    nonEmptyStr(payload.thinkingEffort) ??
+    nonEmptyStr(session?.thinkingEffort) ??
+    nonEmptyStr(options.thinkingEffort) ??
+    null;
   const git = options.git ?? null;
   const quota = options.quota ?? payload.quota ?? null;
   const nowMs = options.nowMs ?? Date.now();
@@ -133,10 +139,7 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
       case 'model': {
         const model = sanitizeTerminalText(payload.model);
         if (model.length === 0) break;
-        const effort =
-          segSet.has('thinking') && session?.thinkingEffort !== null && session?.thinkingEffort !== undefined
-            ? sanitizeTerminalText(session.thinkingEffort)
-            : '';
+        const effort = segSet.has('thinking') && resolvedEffort !== null ? sanitizeTerminalText(resolvedEffort) : '';
         if (effort.length > 0) {
           emitted.add('thinking');
           pushSeg(`${bold(cyan(`[${model}]`, color), color)} ${dim(effort, color)}`, 5);
@@ -146,7 +149,7 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         break;
       }
       case 'thinking': {
-        const effort = session?.thinkingEffort ? sanitizeTerminalText(session.thinkingEffort) : '';
+        const effort = resolvedEffort !== null ? sanitizeTerminalText(resolvedEffort) : '';
         if (effort.length > 0) pushSeg(dim(`think:${effort}`, color), 1);
         break;
       }

@@ -1,6 +1,7 @@
 import { collectGitStatus } from './collectors/git-collector.ts';
 import { readCachedQuota } from './collectors/quota-collector.ts';
 import { writeSnapshotIfChanged } from './collectors/snapshot-writer.ts';
+import { readConfiguredThinkingEffort } from './collectors/thinking-collector.ts';
 import { collectSessionMetrics } from './collectors/wire-collector.ts';
 import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from './core/guards.ts';
 import { loadHudConfigReadOnly } from './core/hud-config-io.ts';
@@ -17,6 +18,7 @@ const HUD_SNAPSHOT_RESERVE_MS = 25;
 const HUD_SNAPSHOT_GRACE_MS = 40;
 const HUD_SNAPSHOT_TIME_BUCKET_MS = 15_000;
 const MAX_STDIN_BYTES = 128 * 1024;
+const MAX_THINKING_EFFORT_LEN = 32;
 
 const SESSION_SEGMENTS: ReadonlySet<HudSegmentId> = new Set([
   'mode',
@@ -61,6 +63,9 @@ export function parseKimiStatusLinePayload(raw: unknown): KimiStatusLinePayload 
   const maxContextTokens =
     isFiniteNum(clean.maxContextTokens) && clean.maxContextTokens >= 0 ? clean.maxContextTokens : 0;
   const version = typeof clean.version === 'string' ? clean.version : '';
+  const rawThinkingEffort = nonEmptyStr(clean.thinkingEffort) ?? nonEmptyStr(clean.thinkingLevel);
+  const thinkingEffort =
+    rawThinkingEffort !== undefined ? rawThinkingEffort.slice(0, MAX_THINKING_EFFORT_LEN) : undefined;
   const quota =
     clean.quota !== undefined
       ? parseUsagesApiResponse(clean.quota, Date.now(), 'stdin')
@@ -79,6 +84,7 @@ export function parseKimiStatusLinePayload(raw: unknown): KimiStatusLinePayload 
     maxContextTokens,
     sessionId,
     version,
+    ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),
     ...(quota !== null ? { quota } : {}),
   };
 }
@@ -105,6 +111,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
   const needsGit = payload.cwd.trim().length > 0 && segSet.has('git');
   const needsQuota = segSet.has('quota');
   const needsSnapshot = color && config.showSnapshotLink && allowCacheWrite && segSet.has('snapshot');
+  const needsThinking = segSet.has('thinking') || needsSnapshot;
 
   const quota = needsQuota
     ? (payload.quota ??
@@ -128,6 +135,18 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
         deadlineMs,
       })
     : null;
+
+  const thinkingEffort =
+    nonEmptyStr(payload.thinkingEffort) ??
+    nonEmptyStr(session?.thinkingEffort) ??
+    (needsThinking && Date.now() < deadlineMs
+      ? readConfiguredThinkingEffort({
+          kimiHome,
+          model: payload.model,
+          modelAlias: session?.modelAlias ?? session?.cost?.model,
+          env,
+        })
+      : null);
 
   const gitDeadlineMs = Math.min(deadlineMs - HUD_SNAPSHOT_RESERVE_MS, Date.now() + HUD_GIT_TIMEOUT_MS);
   const git = needsGit
@@ -153,6 +172,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
     const markdown = formatSessionSnapshotMarkdown({
       payload,
       session,
+      thinkingEffort,
       git,
       quota,
       currency: config.costCurrency,
@@ -165,6 +185,7 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
     color,
     config,
     session,
+    thinkingEffort,
     git,
     quota,
     snapshotUrl,

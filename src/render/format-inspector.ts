@@ -1,4 +1,5 @@
 import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
+import { nonEmptyStr } from '../core/guards.ts';
 import { formatWorkspaceLabel } from '../core/paths.ts';
 import { formatCostLabel } from '../core/pricing.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
@@ -77,11 +78,17 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
 
   if (session === null) {
     lines.push(dim(`Workspace: ${wsLabel} (no session_index.jsonl match found)`, color));
+    const fallbackEffort = nonEmptyStr(input.thinkingEffort);
+    if (want('context') && fallbackEffort !== undefined) {
+      lines.push(`${bold('Context', color)}  think:${sanitizeTerminalText(fallbackEffort)} | dir:${wsLabel}`);
+    }
   }
 
   if (want('context') && session !== null) {
     const model = sanitizeTerminalText(session.modelAlias ?? 'unknown');
-    const effort = sanitizeTerminalText(session.thinkingEffort ?? 'default');
+    const effort = sanitizeTerminalText(
+      nonEmptyStr(session.thinkingEffort) ?? nonEmptyStr(input.thinkingEffort) ?? 'default',
+    );
     const flags: string[] = [];
     if (session.permissionMode) flags.push(sanitizeTerminalText(session.permissionMode));
     if (session.swarmMode) flags.push('swarm');

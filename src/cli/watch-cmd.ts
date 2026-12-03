@@ -4,8 +4,10 @@ import path from 'node:path';
 import { collectGitStatus } from '../collectors/git-collector.ts';
 import { readCachedQuota } from '../collectors/quota-collector.ts';
 import { findSessionRecordById, listRecentSessions } from '../collectors/session-index.ts';
+import { readConfiguredThinkingEffort } from '../collectors/thinking-collector.ts';
 import { collectSessionMetrics } from '../collectors/wire-collector.ts';
 import { lstatIfPresentSync } from '../core/fs-utils.ts';
+import { nonEmptyStr } from '../core/guards.ts';
 import { loadHudConfigReadOnly } from '../core/hud-config-io.ts';
 import { WATCH_PRESETS } from '../core/hud-config.ts';
 import { resolveHudConfigPath, resolveKimiHome, resolveSessionIndexPath } from '../core/paths.ts';
@@ -165,9 +167,12 @@ function collectWatchFrame(
 
   const wireLst = wireFilePath !== null ? lstatIfPresentSync(wireFilePath) : null;
   const wireIno = wireLst !== null && !wireLst.isSymbolicLink() && wireLst.isFile() ? wireLst.ino : null;
+  const thinkingEffort =
+    nonEmptyStr(session?.thinkingEffort) ??
+    readConfiguredThinkingEffort({ kimiHome, modelAlias: session?.modelAlias ?? session?.cost?.model, env });
 
   const body = formatWatchPane(
-    { session, git, quota, cwd: effectiveCwd },
+    { session, thinkingEffort, git, quota, cwd: effectiveCwd },
     { color, columns, preset, currency: config.costCurrency },
   );
   return { frame: body, wireFilePath, wireIno };

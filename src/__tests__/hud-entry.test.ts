@@ -24,6 +24,30 @@ void describe('parseKimiStatusLinePayload', () => {
     assert.equal(parsed?.model, 'K3');
     assert.equal(({} as Record<string, unknown>).polluted, undefined);
   });
+
+  void it('parses optional thinkingEffort and legacy thinkingLevel from stdin payload', () => {
+    const direct = parseKimiStatusLinePayload({ ...PREVIEW_PAYLOAD, thinkingEffort: ' max ' });
+    assert.equal(direct?.thinkingEffort, 'max');
+
+    const legacy = parseKimiStatusLinePayload({ ...PREVIEW_PAYLOAD, thinkingLevel: 'high' });
+    assert.equal(legacy?.thinkingEffort, 'high');
+
+    const blank = parseKimiStatusLinePayload({ ...PREVIEW_PAYLOAD, thinkingEffort: '   ' });
+    assert.equal(blank?.thinkingEffort, undefined);
+
+    const blankWithLegacy = parseKimiStatusLinePayload({
+      ...PREVIEW_PAYLOAD,
+      thinkingEffort: '',
+      thinkingLevel: 'high',
+    });
+    assert.equal(blankWithLegacy?.thinkingEffort, 'high');
+
+    const oversized = parseKimiStatusLinePayload({
+      ...PREVIEW_PAYLOAD,
+      thinkingEffort: 'z'.repeat(80),
+    });
+    assert.equal(oversized?.thinkingEffort, 'z'.repeat(32));
+  });
 });
 
 void describe('shouldUseColor', () => {

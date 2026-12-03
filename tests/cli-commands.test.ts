@@ -461,4 +461,67 @@ void describe('CLI end-to-end commands', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  void it('uses usage.record model fallback for inspect/watch thinkingEffort and renders no-session fallback effort', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-cli-think-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const ws = path.join(tmpDir, 'ws');
+      const sessionDir = path.join(kimiHome, 'sessions', 'ws1', 'ses-usage-only');
+      mkdirSync(path.join(sessionDir, 'agents', 'main'), { recursive: true });
+      mkdirSync(ws, { recursive: true });
+      const env = { HOME: tmpDir, USERPROFILE: tmpDir, KIMI_CODE_HOME: kimiHome };
+
+      writeFileSync(
+        path.join(kimiHome, 'config.toml'),
+        [
+          'default_model = "kimi-code/k3.1-pro-highspeed"',
+          '',
+          '[thinking]',
+          'enabled = true',
+          '',
+          '[models."kimi-code/k3.1-pro-highspeed"]',
+          'model = "k3.1-pro-highspeed"',
+          'capabilities = [ "thinking", "always_thinking" ]',
+          'support_efforts = [ "low", "high", "max" ]',
+          'default_effort = "high"',
+          '',
+          '[models."kimi-code/kimi-for-coding"]',
+          'model = "kimi-for-coding"',
+          'capabilities = [ "thinking", "always_thinking" ]',
+          'support_efforts = [ "low", "high", "max" ]',
+          'default_effort = "max"',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      writeFileSync(
+        path.join(kimiHome, 'session_index.jsonl'),
+        `${JSON.stringify({ sessionId: 'ses-usage-only', sessionDir, workDir: ws })}\n`,
+        'utf8',
+      );
+      writeFileSync(
+        path.join(sessionDir, 'agents', 'main', 'wire.jsonl'),
+        `${JSON.stringify({
+          type: 'usage.record',
+          agentId: 'main',
+          model: 'kimi-code/kimi-for-coding',
+          usage: { inputOther: 100, output: 20, inputCacheRead: 0, inputCacheCreation: 0 },
+          time: 1000,
+        })}\n`,
+        'utf8',
+      );
+
+      const inspectJson = runCliProc(['inspect', '--session', 'ses-usage-only', '--json'], env);
+      assert.equal(inspectJson.status, 0, inspectJson.stderr);
+      const parsed = JSON.parse(inspectJson.stdout) as { thinkingEffort: string | null };
+      assert.equal(parsed.thinkingEffort, 'max');
+
+      const watchNoSession = runCliProc(['watch', '--once', '--cwd', path.join(tmpDir, 'other')], env);
+      assert.equal(watchNoSession.status, 0, watchNoSession.stderr);
+      assert.ok(watchNoSession.stdout.includes('think:high'));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

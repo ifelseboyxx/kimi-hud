@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { resolveQuotaCachePath, resolveQuotaLockPath, resolveSnapshotPath } from '../src/core/paths.ts';
 import { runHudPipeline } from '../src/hud-pipeline.ts';
 import { stripAnsi } from '../src/render/ansi.ts';
-import { PREVIEW_PAYLOAD } from '../src/render/format-statusline.ts';
+import { createPreviewQuota, PREVIEW_PAYLOAD } from '../src/render/format-statusline.ts';
 
 void describe('runHudPipeline integration', () => {
   void it('keeps live 1s HUD ticking while bucketing automatic snapshot writes within 15s and staying offline when quotaPolling is off', () => {
@@ -57,6 +57,124 @@ void describe('runHudPipeline integration', () => {
       assert.notEqual(st3.ino, st1.ino);
       assert.equal(existsSync(resolveQuotaCachePath(kimiHome)), false);
       assert.equal(existsSync(resolveQuotaLockPath(kimiHome)), false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+const THINKING_CONFIG_TOML = [
+  'default_model = "kimi-code/k3.1-pro-highspeed"',
+  '',
+  '[thinking]',
+  'enabled = true',
+  'effort = "high"',
+  '',
+  '[models."kimi-code/k3.1-pro-highspeed"]',
+  'model = "k3.1-pro-highspeed"',
+  'display_name = "K3.1 Pro Highspeed 2x Usage Cost"',
+  'capabilities = [ "thinking", "always_thinking", "tool_use" ]',
+  'support_efforts = [ "low", "high", "max" ]',
+  'default_effort = "high"',
+  '',
+].join('\n');
+
+void describe('runHudPipeline thinkingEffort fallback', () => {
+  void it('resolves thinkingEffort from config.toml for fresh empty sessions in both status line and snapshot', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-thinkfresh-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      mkdirSync(kimiHome, { recursive: true });
+      writeFileSync(
+        path.join(kimiHome, 'hud-config.json'),
+        `${JSON.stringify({ version: 1, preset: 'balanced', quotaPolling: false })}\n`,
+        'utf8',
+      );
+      writeFileSync(path.join(kimiHome, 'config.toml'), THINKING_CONFIG_TOML, 'utf8');
+      const now = 1_796_270_500_000;
+      const line = runHudPipeline(
+        {
+          ...PREVIEW_PAYLOAD,
+          model: 'K3.1 Pro Highspeed 2x Usage Cost',
+          cwd: tmpDir,
+          sessionId: '',
+          quota: createPreviewQuota(now),
+        },
+        {
+          env: { HOME: tmpDir, USERPROFILE: tmpDir, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color' },
+          kimiHome,
+          color: true,
+          nowMs: now,
+        },
+      );
+      assert.ok(stripAnsi(line).includes('[K3.1 Pro Highspeed 2x Usage Cost] high'));
+      const snap = readFileSync(resolveSnapshotPath(kimiHome, tmpDir), 'utf8');
+      assert.ok(snap.includes('`K3.1 Pro Highspeed 2x Usage Cost` (thinking: `high`)'));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('falls back to config.toml when wire.jsonl lacks profile.bind and prefers live wire or stdin overrides', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-thinkwire-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const sessionDir = path.join(kimiHome, 'sessions', 'ws1', 'ses-think');
+      mkdirSync(path.join(sessionDir, 'agents', 'main'), { recursive: true });
+      writeFileSync(
+        path.join(kimiHome, 'hud-config.json'),
+        `${JSON.stringify({ version: 1, preset: 'balanced', quotaPolling: false })}\n`,
+        'utf8',
+      );
+      writeFileSync(path.join(kimiHome, 'config.toml'), THINKING_CONFIG_TOML, 'utf8');
+      writeFileSync(
+        path.join(kimiHome, 'session_index.jsonl'),
+        `${JSON.stringify({ sessionId: 'ses-think', sessionDir, workDir: tmpDir })}\n`,
+        'utf8',
+      );
+      writeFileSync(
+        path.join(sessionDir, 'agents', 'main', 'wire.jsonl'),
+        `${JSON.stringify({ type: 'turn.prompt', agentId: 'main', turnId: 0, time: 1_796_270_500_000 })}\n`,
+        'utf8',
+      );
+      const env: NodeJS.ProcessEnv = {
+        HOME: tmpDir,
+        USERPROFILE: tmpDir,
+        KIMI_CODE_HOME: kimiHome,
+        TERM: 'xterm-256color',
+      };
+      const basePayload = {
+        ...PREVIEW_PAYLOAD,
+        model: 'K3.1 Pro Highspeed 2x Usage Cost',
+        cwd: tmpDir,
+        sessionId: 'ses-think',
+      };
+
+      const noBindLine = runHudPipeline(basePayload, { env, kimiHome, color: false, nowMs: 1_796_270_501_000 });
+      assert.ok(noBindLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] high'));
+
+      writeFileSync(
+        path.join(sessionDir, 'agents', 'main', 'wire.jsonl'),
+        [
+          JSON.stringify({
+            type: 'profile.bind',
+            agentId: 'main',
+            modelAlias: 'kimi-code/k3.1-pro-highspeed',
+            thinkingEffort: 'max',
+            time: 1_796_270_500_000,
+          }),
+          JSON.stringify({ type: 'turn.prompt', agentId: 'main', turnId: 0, time: 1_796_270_500_100 }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+      const wireWinsLine = runHudPipeline(basePayload, { env, kimiHome, color: false, nowMs: 1_796_270_502_000 });
+      assert.ok(wireWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] max'));
+
+      const stdinWinsLine = runHudPipeline(
+        { ...basePayload, thinkingEffort: 'low' },
+        { env, kimiHome, color: false, nowMs: 1_796_270_503_000 },
+      );
+      assert.ok(stdinWinsLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] low'));
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

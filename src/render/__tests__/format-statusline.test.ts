@@ -60,4 +60,35 @@ void describe('formatStatusLine', () => {
     const stale = formatStatusLine(PREVIEW_PAYLOAD, { color: false, quota: { ...q, stale: true }, nowMs: now });
     assert.ok(stale.includes('~5h 73%(2h14m) · 7d 74%(4d6h)'));
   });
+
+  void it('renders thinkingEffort fallback when session is null and respects payload > fallback precedence', () => {
+    const fallbackLine = formatStatusLine(
+      { ...PREVIEW_PAYLOAD, model: 'K3.1 Pro Highspeed 2x Usage Cost', sessionId: '' },
+      { color: false, thinkingEffort: 'high' },
+    );
+    assert.ok(fallbackLine.includes('[K3.1 Pro Highspeed 2x Usage Cost] high'));
+
+    const standalone = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      thinkingEffort: 'max',
+      config: { preset: 'minimal', segments: ['thinking'] },
+    });
+    assert.equal(standalone, 'think:max');
+
+    const stdinWins = formatStatusLine(
+      { ...PREVIEW_PAYLOAD, thinkingEffort: 'xhigh' },
+      { color: false, thinkingEffort: 'high' },
+    );
+    assert.ok(stdinWins.includes('[K3] xhigh'));
+  });
+
+  void it('sanitizes ANSI escapes and newlines in thinkingEffort', () => {
+    const sanitized = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      thinkingEffort: 'high\x1b[31m\nBAD',
+    });
+    assert.equal(sanitized.includes('\n'), false);
+    assert.equal(sanitized.includes('\x1b'), false);
+    assert.ok(sanitized.includes('[K3] high BAD'));
+  });
 });

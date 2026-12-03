@@ -1,4 +1,5 @@
 import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
+import { nonEmptyStr } from '../core/guards.ts';
 import { formatCostLabel } from '../core/pricing.ts';
 import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
 import { sanitizeTerminalText } from '../core/terminal-text.ts';
@@ -39,7 +40,10 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
 
   const sessionId = formatMarkdownCodeSpan(session?.sessionId ?? payload?.sessionId);
   const model = formatMarkdownCodeSpan(payload?.model ?? session?.modelAlias);
-  const effort = formatMarkdownCodeSpan(session?.thinkingEffort, 'default');
+  const effort = formatMarkdownCodeSpan(
+    nonEmptyStr(payload?.thinkingEffort) ?? nonEmptyStr(session?.thinkingEffort) ?? nonEmptyStr(input.thinkingEffort),
+    'default',
+  );
   const workDir = formatMarkdownCodeSpan(payload?.cwd ?? session?.workDir);
   const title = cleanText(session?.title, '');
 

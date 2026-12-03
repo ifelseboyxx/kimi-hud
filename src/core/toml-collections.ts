@@ -70,7 +70,7 @@ export function scanTomlCollectionLine(line: string, state: CollectionScanState)
   return true;
 }
 
-function splitInlineCollection(inner: string, allowTrailingComma: boolean, allowComments = false): string[] {
+export function splitInlineCollection(inner: string, allowTrailingComma: boolean, allowComments = false): string[] {
   const items: string[] = [];
   let cur = '';
   let quote: '"' | "'" | '"""' | "'''" | null = null;
@@ -201,6 +201,95 @@ export function validateInlineTomlValue(rawVal: string, depth = 0, allowMultilin
     }
   }
   return validateSimpleTomlValue(trimmed);
+}
+
+const MAX_STRING_ARRAY_CHARS = 64 * 1024;
+
+export function parseTomlStringArray(raw: string): readonly string[] | null {
+  if (raw.length > MAX_STRING_ARRAY_CHARS) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('[')) return null;
+  const closeIdx = findMatchingClosingBracket(trimmed);
+  if (closeIdx <= 0) return null;
+  const trailing = stripTomlCommentOutsideQuotes(trimmed.slice(closeIdx + 1));
+  if (trailing.length > 0) return null;
+  const inner = trimmed.slice(1, closeIdx).trim();
+  if (inner.length === 0) return [];
+  let items: string[];
+  try {
+    items = splitInlineCollection(inner, true, true);
+  } catch {
+    return null;
+  }
+  const out: string[] = [];
+  for (const item of items) {
+    try {
+      out.push(parseTomlStringValue(item));
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
+function findMatchingClosingBracket(raw: string): number {
+  let quote: '"' | "'" | '"""' | "'''" | null = null;
+  let escaped = false;
+  let depth = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i] ?? '';
+    if (quote === '"""') {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (raw.startsWith('"""', i)) {
+        let extra = 0;
+        while (extra < 2 && raw[i + 3 + extra] === '"') extra += 1;
+        i += 2 + extra;
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === "'''") {
+      if (raw.startsWith("'''", i)) {
+        let extra = 0;
+        while (extra < 2 && raw[i + 3 + extra] === "'") extra += 1;
+        i += 2 + extra;
+        quote = null;
+      }
+      continue;
+    }
+    if (quote === '"') {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') quote = null;
+      continue;
+    }
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (ch === '#') {
+      const nl = raw.indexOf('\n', i);
+      if (nl === -1) return -1;
+      i = nl;
+      continue;
+    }
+    if (raw.startsWith('"""', i)) {
+      quote = '"""';
+      i += 2;
+    } else if (raw.startsWith("'''", i)) {
+      quote = "'''";
+      i += 2;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
 export function parseInlineStatusLineTable(rawVal: string): {

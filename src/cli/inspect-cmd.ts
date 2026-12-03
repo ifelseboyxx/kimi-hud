@@ -1,7 +1,9 @@
 import { collectGitStatus } from '../collectors/git-collector.ts';
 import { readCachedQuota } from '../collectors/quota-collector.ts';
 import { findSessionRecordById, listRecentSessions } from '../collectors/session-index.ts';
+import { readConfiguredThinkingEffort } from '../collectors/thinking-collector.ts';
 import { collectSessionMetrics } from '../collectors/wire-collector.ts';
+import { nonEmptyStr } from '../core/guards.ts';
 import { loadHudConfigReadOnly } from '../core/hud-config-io.ts';
 import { resolveHudConfigPath, resolveKimiHome } from '../core/paths.ts';
 import { sanitizeTerminalText } from '../core/terminal-text.ts';
@@ -264,9 +266,12 @@ export async function runInspectCommand(
     allowCacheWrite,
     triggerBackgroundRefresh: config.quotaPolling && allowCacheWrite,
   });
+  const thinkingEffort =
+    nonEmptyStr(session?.thinkingEffort) ??
+    readConfiguredThinkingEffort({ kimiHome, modelAlias: session?.modelAlias ?? session?.cost?.model, env });
 
   if (parsed.json) {
-    process.stdout.write(`${JSON.stringify({ cwd: effectiveCwd, session, git, quota }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ cwd: effectiveCwd, session, thinkingEffort, git, quota }, null, 2)}\n`);
     return 0;
   }
 
@@ -274,6 +279,7 @@ export async function runInspectCommand(
     process.stdout.write(
       formatSessionSnapshotMarkdown({
         session,
+        thinkingEffort,
         git,
         quota,
         currency: config.costCurrency,
@@ -284,7 +290,7 @@ export async function runInspectCommand(
 
   const columns = process.stdout.isTTY && typeof process.stdout.columns === 'number' ? process.stdout.columns : 88;
   const rendered = formatInspectorReport(
-    { session, git, quota, cwd: effectiveCwd },
+    { session, thinkingEffort, git, quota, cwd: effectiveCwd },
     {
       color,
       columns,

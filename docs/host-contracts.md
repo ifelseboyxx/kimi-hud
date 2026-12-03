@@ -48,6 +48,8 @@ interface KimiStatusLinePayload {
 
 Notably absent from `stdin`: `terminal_width`, `transcript_path`, `thinkingEffort`, `quota`, `cost`, `subagents`, `swarmMode`, `towerMode`, background task counts.
 
+- **Lazy session creation**: Before the first turn (fresh startup or after `/new` / `/clear`), Kimi Code sends `sessionId: ""` with `model` set to the model's `display_name` (e.g. `"K3.1 Pro Highspeed 2x Usage Cost"`). `kimi-hud` resolves thinking effort in order: future `stdin` `thinkingEffort`/`thinkingLevel` > active session `wire.jsonl` (`profile.bind`/`config.update`/`llm.request`) > read-only `$KIMI_CODE_HOME/config.toml` (`[thinking]`, matched `[models.<alias>]` + `.overrides`, and `KIMI_MODEL_THINKING_EFFORT`). Note that Kimi Code intentionally omits session-only efforts above `default_effort` (such as `max` when `default_effort = "high"`) from `config.toml`; those appear once `wire.jsonl` writes `profile.bind`/`config.update` or once upstream `#2713`/`#2394` exposes `thinkingEffort` on `stdin`.
+
 ## 2. Local Data Layout (`$KIMI_CODE_HOME`, default `~/.kimi-code`)
 
 ```text

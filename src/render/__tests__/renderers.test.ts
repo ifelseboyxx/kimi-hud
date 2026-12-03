@@ -432,6 +432,42 @@ void describe('pure renderers', () => {
     assert.ok(md.includes('diff=+20249/-13445'));
   });
 
+  void it('renders fallback thinkingEffort in snapshot and inspector when session thinkingEffort is missing', () => {
+    const mdNoSession = formatSessionSnapshotMarkdown({
+      payload: { ...PREVIEW_PAYLOAD, model: 'K3.1 Pro Highspeed 2x Usage Cost', sessionId: '' },
+      session: null,
+      git: null,
+      thinkingEffort: 'high',
+    });
+    assert.ok(mdNoSession.includes('`K3.1 Pro Highspeed 2x Usage Cost` (thinking: `high`)'));
+
+    const mdStdinWins = formatSessionSnapshotMarkdown({
+      payload: { ...PREVIEW_PAYLOAD, thinkingEffort: 'max' },
+      session: SAMPLE_SESSION,
+      git: null,
+      thinkingEffort: 'low',
+    });
+    assert.ok(mdStdinWins.includes('(thinking: `max`)'));
+
+    const inspectFallback = formatInspectorReport(
+      {
+        session: { ...SAMPLE_SESSION, thinkingEffort: null },
+        git: null,
+        cwd: PREVIEW_PAYLOAD.cwd,
+        thinkingEffort: 'high',
+      },
+      { color: false, sections: ['context'] },
+    );
+    assert.ok(inspectFallback.includes('think:high'));
+
+    const inspectNoSession = formatInspectorReport(
+      { session: null, git: null, cwd: PREVIEW_PAYLOAD.cwd, thinkingEffort: 'high\x1b[31m\nBAD' },
+      { color: false, sections: ['context'] },
+    );
+    assert.ok(inspectNoSession.includes('think:high BAD'));
+    assert.equal(inspectNoSession.includes('\x1b'), false);
+  });
+
   void it('renders keybinding and watch pane templates for supported terminals', () => {
     assert.ok(formatKeybindingTemplates('tmux').includes('display-popup'));
     assert.ok(formatKeybindingTemplates('all').includes('WezTerm'));
