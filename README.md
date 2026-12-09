@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="84" alt="kimi-hud logo">
+<img src="assets/logo.png" width="84" alt="kimi-hud logo">
 
 # kimi-hud
 
