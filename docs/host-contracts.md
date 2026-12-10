@@ -101,7 +101,7 @@ Supported manifest paths: `<plugin_root>/kimi.plugin.json` (preferred) or `<plug
 - Supported fields: `name`, `version`, `description`, `keywords`, `author`, `homepage`, `license`, `interface`, `skills`, `agents`, `commands`, `hooks`, `mcpServers`, `systemPrompt`, `systemPromptPath`, `sessionStart.skill`.
 - Commands in `commands/*.md` register as `/<plugin-name>:<cmd>` (for `kimi-hud`: `/kimi-hud:setup`, `/kimi-hud:status`, `/kimi-hud:uninstall`).
 - Skills in `skills/<name>/SKILL.md` invoke as `/skill:<plugin-name>:<name>`.
-- Plugins are copied into `$KIMI_CODE_HOME/plugins/managed/<id>/` and tracked in `$KIMI_CODE_HOME/plugins/installed.json` (`{ version: 1, plugins: [{ id, root, source, enabled, ... }] }`) via TUI `/plugins` commands (`kimi` has no top-level `kimi plugin` CLI subcommand as of `v2.7`/`v2.8`). Disabling or removing a plugin does **not** touch `tui.toml` `[status_line].command`; detach via `scripts/install.mjs unwire [--purge]` before `/plugins uninstall kimi-hud`.
+- Plugins are copied into `$KIMI_CODE_HOME/plugins/managed/<id>/` and tracked in `$KIMI_CODE_HOME/plugins/installed.json` (`{ version: 1, plugins: [{ id, root, source, enabled, ... }] }`) via TUI `/plugins` commands (`kimi` has no top-level `kimi plugin` CLI subcommand as of `v2.7`/`v2.8`; updates and removals are selected via interactive `/plugins`). Disabling or removing a plugin does **not** touch `tui.toml` `[status_line].command`; detach via `scripts/install.mjs unwire [--purge]` before removing `kimi-hud` in `/plugins`.
 
 ## 5. Quota Boundary & Upstream Issue Watchlist
 

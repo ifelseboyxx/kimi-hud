@@ -32,9 +32,9 @@ function printInstallerHelp() {
       '  off                                             Detach [status_line].command without removing CLI shim or caches',
       '  doctor [--json] [--bin-dir <dir>]               Check Node, plugin registry, tui.toml, hud-config & HUD latency',
       '',
-      'Official plugin install/uninstall is managed inside Kimi Code CLI via:',
+      'Official plugin install/update/removal is managed inside Kimi Code CLI via:',
       '  /plugins install https://github.com/ifelseboyxx/kimi-hud',
-      '  /plugins uninstall kimi-hud   (run unwire first so tui.toml is detached cleanly)',
+      '  /plugins   (interactive menu to update/remove; run unwire first so tui.toml is detached cleanly)',
       '',
     ].join('\n'),
   );

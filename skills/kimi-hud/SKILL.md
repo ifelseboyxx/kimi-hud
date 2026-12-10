@@ -73,7 +73,7 @@ node "<PLUGIN_ROOT>/dist/cli.mjs" import-profile ./kimi-profile.json --dry-run
 
 ## 4. Clean 2-Step Uninstall (Detach Before Removing Plugin)
 
-Always detach `tui.toml` **before** running `/plugins uninstall kimi-hud` so Kimi Code CLI never executes a missing `hud.mjs` path:
+Always detach `tui.toml` **before** removing `kimi-hud` in `/plugins` so Kimi Code CLI never executes a missing `hud.mjs` path:
 
 1. **Confirm cleanup tier**:
    - Default (`unwire`): restores prior `[status_line].command` (or removes owned entry), removes the owned `kimi-hud` CLI shim, sweeps transient `kimi_hud_*` caches, and preserves `hud-config.json`.
@@ -87,5 +87,6 @@ Always detach `tui.toml` **before** running `/plugins uninstall kimi-hud` so Kim
 3. **Step 2 — Reload TUI & remove official plugin inside Kimi Code CLI**:
    ```text
    /reload-tui
-   /plugins uninstall kimi-hud
+   /plugins
    ```
+   Then select `kimi-hud` in the interactive `/plugins` menu to remove it.

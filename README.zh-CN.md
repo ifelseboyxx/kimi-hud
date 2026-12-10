@@ -14,7 +14,7 @@
 ![Zero Runtime Deps](https://img.shields.io/badge/runtime%20deps-0-22D3EE)
 [![Stars](https://img.shields.io/github/stars/ifelseboyxx/kimi-hud)](https://github.com/ifelseboyxx/kimi-hud/stargazers)
 
-[安装](#安装) · [显示效果](#显示效果) · [溢出检视与伴随分屏](#溢出检视与伴随监控分屏) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [English](README.md)
+[安装](#安装) · [显示效果](#显示效果) · [溢出检视与伴随分屏](#溢出检视与伴随监控分屏) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [更新日志](CHANGELOG.md) · [English](README.md)
 
 </div>
 
@@ -99,7 +99,7 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs wire
 /reload-tui
 ```
 
-> **说明（官方插件开关与 `tui.toml` 的边界）：** 由于 Kimi Code CLI 不把 `[status_line].command` 作为声明式插件组件托管，在 `/plugins` 中禁用或卸载 `kimi-hud` 只会更新 `~/.kimi-code/plugins/installed.json` 与 `plugins/managed/kimi-hud/`（停用 `/kimi-hud:*` 命令与 Skill），**不会**改动 `~/.kimi-code/tui.toml`。临时暂停/恢复状态栏请运行 `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` / `on`；卸载时请务必先执行 `unwire`，再执行 `/plugins uninstall kimi-hud`。
+> **说明（官方插件开关与 `tui.toml` 的边界）：** 由于 Kimi Code CLI 不把 `[status_line].command` 作为声明式插件组件托管，在 `/plugins` 中禁用或卸载 `kimi-hud` 只会更新 `~/.kimi-code/plugins/installed.json` 与 `plugins/managed/kimi-hud/`（停用 `/kimi-hud:*` 命令与 Skill），**不会**改动 `~/.kimi-code/tui.toml`。临时暂停/恢复状态栏请运行 `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` / `on`；卸载时请务必先执行 `unwire`，再通过交互式 `/plugins` 菜单移除 `kimi-hud`。
 
 <details>
 <summary><strong>进阶选项：<code>--no-shim</code>、自定义 <code>--bin-dir</code>、健康诊断、Windows 避坑与源码构建</strong></summary>
@@ -252,9 +252,9 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire
 然后在 Kimi Code CLI 会话内执行：
 
 ```text
-# 2. 立即重载底部栏并卸载官方插件包
+# 2. 立即重载底部栏，再打开交互式 /plugins 菜单移除 kimi-hud
 /reload-tui
-/plugins uninstall kimi-hud
+/plugins
 ```
 
 如需**零残留彻底清理**（额外移除 `hud-config.json` 与孤立的状态栏备份，并打印清理回执）：
@@ -265,7 +265,7 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire --purge
 
 ### 文件清理范围
 
-| 路径 / 项目 | 默认卸载（`unwire` + `/plugins uninstall`） | 零残留（`unwire --purge` + `/plugins uninstall`） |
+| 路径 / 项目 | 默认卸载（`unwire` + 在 `/plugins` 中移除） | 零残留（`unwire --purge` + 在 `/plugins` 中移除） |
 | :--- | :---: | :---: |
 | `~/.kimi-code/plugins/managed/kimi-hud/` 及 `installed.json` 注册项 | 清理 | 清理 |
 | `~/.kimi-code/tui.toml` 中归属本安装的 `[status_line].command` | 恢复 / 移除 | 恢复 / 移除 |
@@ -277,7 +277,7 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire --purge
 <details>
 <summary><strong>乱序卸载恢复与保留终端命令</strong></summary>
 
-- **未先 `unwire` 就执行了 `/plugins uninstall kimi-hud`**：手动编辑 `~/.kimi-code/tui.toml` 删除 `[status_line]` 中的 `command` 配置，然后在 Kimi Code CLI 中运行 `/reload-tui`。若 `~/.local/bin/kimi-hud`（或 `%LOCALAPPDATA%\kimi-hud\kimi-hud*.cmd`）仍有残留启动器，手动删除即可。
+- **未先 `unwire` 就在 `/plugins` 中移除了 `kimi-hud`**：手动编辑 `~/.kimi-code/tui.toml` 删除 `[status_line]` 中的 `command` 配置，然后在 Kimi Code CLI 中运行 `/reload-tui`。若 `~/.local/bin/kimi-hud`（或 `%LOCALAPPDATA%\kimi-hud\kimi-hud*.cmd`）仍有残留启动器，手动删除即可。
 - **仅关闭底部状态栏但保留 `kimi-hud` CLI 命令**：运行 `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` 或 `unwire --keep-shim`。
 
 </details>

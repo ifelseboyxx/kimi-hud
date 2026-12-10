@@ -14,7 +14,7 @@ Thinking effort, non-locking Git diff stats, 5h/7d plan quota, offline USD/CNY c
 ![Zero Runtime Deps](https://img.shields.io/badge/runtime%20deps-0-22D3EE)
 [![Stars](https://img.shields.io/github/stars/ifelseboyxx/kimi-hud)](https://github.com/ifelseboyxx/kimi-hud/stargazers)
 
-[Install](#install) · [What you see](#what-you-see) · [Overflow inspector & watch pane](#overflow-inspector--companion-watch-pane) · [Configure](#configure) · [Uninstall](#uninstall) · [简体中文](README.zh-CN.md)
+[Install](#install) · [What you see](#what-you-see) · [Overflow inspector & watch pane](#overflow-inspector--companion-watch-pane) · [Configure](#configure) · [Uninstall](#uninstall) · [Changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -99,7 +99,7 @@ Inside Kimi Code CLI, activate immediately with:
 /reload-tui
 ```
 
-> **Note on official plugin toggle vs. `tui.toml`:** Because Kimi Code CLI does not manage `[status_line].command` as a declarative plugin component, disabling or uninstalling `kimi-hud` inside `/plugins` only updates `~/.kimi-code/plugins/installed.json` and `plugins/managed/kimi-hud/` (unloading `/kimi-hud:*` commands and the skill) — it does **not** touch `~/.kimi-code/tui.toml`. Use `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` / `on` to pause or resume the status line, and always run `unwire` before `/plugins uninstall kimi-hud`.
+> **Note on official plugin toggle vs. `tui.toml`:** Because Kimi Code CLI does not manage `[status_line].command` as a declarative plugin component, disabling or uninstalling `kimi-hud` inside `/plugins` only updates `~/.kimi-code/plugins/installed.json` and `plugins/managed/kimi-hud/` (unloading `/kimi-hud:*` commands and the skill) — it does **not** touch `~/.kimi-code/tui.toml`. Use `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` / `on` to pause or resume the status line, and always run `unwire` before removing `kimi-hud` via `/plugins`.
 
 <details>
 <summary><strong>Advanced options: <code>--no-shim</code>, custom <code>--bin-dir</code>, diagnostics, Windows shim &amp; contributor source build</strong></summary>
@@ -252,9 +252,9 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire
 Then inside Kimi Code CLI:
 
 ```text
-# 2. Reload the footer and uninstall the official plugin package
+# 2. Reload the footer, then open the interactive /plugins menu to remove kimi-hud
 /reload-tui
-/plugins uninstall kimi-hud
+/plugins
 ```
 
 For **zero-residue purge** (also removes `hud-config.json` and orphaned `kimi_hud_tui_backup.json`, printing a cleaned-files receipt):
@@ -265,7 +265,7 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire --purge
 
 ### File footprint
 
-| Location | Default (`unwire` + `/plugins uninstall`) | Zero-residue (`unwire --purge` + `/plugins uninstall`) |
+| Location | Default (`unwire` + remove in `/plugins`) | Zero-residue (`unwire --purge` + remove in `/plugins`) |
 | :--- | :---: | :---: |
 | `~/.kimi-code/plugins/managed/kimi-hud/` & `installed.json` entry | Removed | Removed |
 | Owned `[status_line].command` in `~/.kimi-code/tui.toml` | Restored / Removed | Restored / Removed |
@@ -277,7 +277,7 @@ node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs unwire --purge
 <details>
 <summary><strong>Recovery after out-of-order uninstall &amp; keeping the CLI shim</strong></summary>
 
-- **Ran `/plugins uninstall kimi-hud` before `unwire`**: open `~/.kimi-code/tui.toml`, remove the `[status_line]` `command` entry, then run `/reload-tui` inside Kimi Code CLI. If an owned shim remains at `~/.local/bin/kimi-hud` (or `%LOCALAPPDATA%\kimi-hud\kimi-hud*.cmd`), remove it manually.
+- **Removed `kimi-hud` via `/plugins` before `unwire`**: open `~/.kimi-code/tui.toml`, remove the `[status_line]` `command` entry, then run `/reload-tui` inside Kimi Code CLI. If an owned shim remains at `~/.local/bin/kimi-hud` (or `%LOCALAPPDATA%\kimi-hud\kimi-hud*.cmd`), remove it manually.
 - **Keep the standalone `kimi-hud` CLI while detaching the status line**: run `node ~/.kimi-code/plugins/managed/kimi-hud/scripts/install.mjs off` or `unwire --keep-shim`.
 
 </details>

@@ -1,6 +1,6 @@
 ---
 name: uninstall
-description: Safely detach kimi-hud [status_line].command, remove owned CLI shim, sweep transient caches, and guide official /plugins uninstall
+description: Safely detach kimi-hud [status_line].command, remove owned CLI shim, sweep transient caches, and guide official /plugins removal
 ---
 
 Cleanly uninstall `kimi-hud` in strict detach-first order so Kimi Code CLI never runs a dangling `[status_line].command` after removing the plugin:
@@ -18,8 +18,8 @@ Cleanly uninstall `kimi-hud` in strict detach-first order so Kimi Code CLI never
 4. **Guide Step 2 (official plugin removal & live reload)**: tell the user to run inside Kimi Code CLI:
    ```text
    /reload-tui
-   /plugins uninstall kimi-hud
+   /plugins
    ```
-   (Because Kimi Code does not manage `tui.toml [status_line].command` as a plugin component, always detach via `unwire` before `/plugins uninstall kimi-hud`.)
+   and select `kimi-hud` in the interactive `/plugins` menu to remove it. (Because Kimi Code does not manage `tui.toml [status_line].command` as a plugin component, always detach via `unwire` before removing `kimi-hud` in `/plugins`.)
 
 Additional user input (if any): $ARGUMENTS
