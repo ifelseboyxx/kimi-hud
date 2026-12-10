@@ -88,12 +88,12 @@ void describe('git-collector', () => {
       const escapedMarkerPosix = escapedMarker.replace(/\\/g, '/');
       writeFileSync(
         path.join(repoDir, '.git', 'config'),
-        `\n[extensions]\n\tworktreeConfig = true\n[filter.legacy]\n\tclean = sh -c "touch '${legacyMarkerPosix}'; cat"\n[filter "a\\"b"]\n\tclean = sh -c "touch '${escapedMarkerPosix}'; cat"\n`,
+        `\n[extensions]\n\tworktreeConfig = true\n[filter.legacy]\n\tclean = touch \\"${legacyMarkerPosix}\\" && cat\n[filter "a\\"b"]\n\tclean = touch \\"${escapedMarkerPosix}\\" && cat\n`,
         { flag: 'a', encoding: 'utf8' },
       );
       writeFileSync(
         path.join(repoDir, '.git', 'config.worktree'),
-        `[filter "wtfilt"]\n\tclean = sh -c "touch '${wtMarkerPosix}'; cat"\n`,
+        `[filter "wtfilt"]\n\tclean = touch \\"${wtMarkerPosix}\\" && cat\n`,
         'utf8',
       );
       writeFileSync(path.join(repoDir, 'b.log'), 'log-entry\n', 'utf8');
