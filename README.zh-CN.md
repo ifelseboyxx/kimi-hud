@@ -16,6 +16,10 @@
 
 [安装](#安装) · [显示效果](#显示效果) · [溢出检视与伴随分屏](#溢出检视与伴随监控分屏) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [更新日志](CHANGELOG.md) · [English](README.md)
 
+<img src="assets/preview.svg" width="100%" alt="kimi-hud 渲染在 Kimi Code CLI 内置底栏上方的单行状态栏预览，展示模型、思考强度、权限模式、Git 变更统计、耗时、吞吐、缓存命中率、5h/7d 配额、费用与 snapshot 链接">
+<br>
+<sub>渲染在 Kimi Code CLI 内置第 2 行正上方的默认 <code>balanced</code> 单行 HUD</sub>
+
 </div>
 
 ## 为什么做这个

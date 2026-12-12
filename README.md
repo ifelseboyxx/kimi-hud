@@ -16,6 +16,10 @@ Thinking effort, non-locking Git diff stats, 5h/7d plan quota, offline USD/CNY c
 
 [Install](#install) · [What you see](#what-you-see) · [Overflow inspector & watch pane](#overflow-inspector--companion-watch-pane) · [Configure](#configure) · [Uninstall](#uninstall) · [Changelog](CHANGELOG.md) · [简体中文](README.zh-CN.md)
 
+<img src="assets/preview.svg" width="100%" alt="kimi-hud single-line status bar rendered above Kimi Code CLI's built-in footer showing model, thinking effort, permission mode, Git diff stats, duration, throughput, cache hit rate, 5h/7d quotas, cost, and snapshot link">
+<br>
+<sub>Live <code>balanced</code> single-line HUD rendered above Kimi Code CLI's built-in footer line</sub>
+
 </div>
 
 ## Why
