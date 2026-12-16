@@ -111,25 +111,28 @@ export function renderStatusLine(payload: KimiStatusLinePayload, options?: Rende
   return formatStatusLine(payload, { ...options, color: colorMode !== 'none', colorMode });
 }
 
-interface PreparedHudExecution {
+interface PreparedHudContext {
   readonly payload: KimiStatusLinePayload;
+  readonly env: NodeJS.ProcessEnv;
   readonly kimiHome: string;
   readonly colorMode: AnsiColorMode;
   readonly color: boolean;
   readonly allowCacheWrite: boolean;
   readonly config: HudConfig;
+  readonly needsSession: boolean;
   readonly needsGit: boolean;
+  readonly needsQuota: boolean;
   readonly needsSnapshot: boolean;
+  readonly needsThinking: boolean;
+}
+
+interface CollectedHudTelemetry {
   readonly quota: QuotaSnapshot | null;
   readonly session: SessionMetrics | null;
   readonly thinkingEffort: string | null;
 }
 
-function prepareHudExecution(
-  payload: KimiStatusLinePayload,
-  options: HudPipelineOptions,
-  deadlineMs: number,
-): PreparedHudExecution {
+function prepareHudContext(payload: KimiStatusLinePayload, options: HudPipelineOptions): PreparedHudContext {
   const env = options.env ?? process.env;
   const colorMode: AnsiColorMode =
     options.color === false
@@ -152,70 +155,76 @@ function prepareHudExecution(
   const needsSnapshot = color && config.showSnapshotLink && allowCacheWrite && segSet.has('snapshot');
   const needsThinking = segSet.has('thinking') || needsSnapshot;
 
-  const quota = needsQuota
-    ? (payload.quota ??
-      readCachedQuota({
-        kimiHome,
-        env,
-        ttlMs: config.quotaCacheTtlMs,
-        allowCacheWrite,
-        triggerBackgroundRefresh: config.quotaPolling && allowCacheWrite,
-      }))
-    : null;
-
-  const session = needsSession
-    ? collectSessionMetrics({
-        kimiHome,
-        sessionId: payload.sessionId,
-        workDir: payload.cwd || undefined,
-        fallbackModel: payload.model,
-        usdToCnyRate: config.usdToCnyRate,
-        allowCacheWrite,
-        deadlineMs,
-      })
-    : null;
-
-  const thinkingEffort =
-    nonEmptyStr(payload.thinkingEffort) ??
-    nonEmptyStr(session?.thinkingEffort) ??
-    (needsThinking && Date.now() < deadlineMs
-      ? readConfiguredThinkingEffort({
-          kimiHome,
-          model: payload.model,
-          modelAlias: session?.modelAlias ?? session?.cost?.model,
-          env,
-        })
-      : null);
-
   return {
     payload,
+    env,
     kimiHome,
     colorMode,
     color,
     allowCacheWrite,
     config,
+    needsSession,
     needsGit,
+    needsQuota,
     needsSnapshot,
-    quota,
-    session,
-    thinkingEffort,
+    needsThinking,
   };
 }
 
-function buildGitCollectOptions(prepared: PreparedHudExecution, deadlineMs: number): CollectGitOptions {
+function collectHudTelemetry(ctx: PreparedHudContext, deadlineMs: number): CollectedHudTelemetry {
+  const quota = ctx.needsQuota
+    ? (ctx.payload.quota ??
+      readCachedQuota({
+        kimiHome: ctx.kimiHome,
+        env: ctx.env,
+        ttlMs: ctx.config.quotaCacheTtlMs,
+        allowCacheWrite: ctx.allowCacheWrite,
+        triggerBackgroundRefresh: ctx.config.quotaPolling && ctx.allowCacheWrite,
+      }))
+    : null;
+
+  const session = ctx.needsSession
+    ? collectSessionMetrics({
+        kimiHome: ctx.kimiHome,
+        sessionId: ctx.payload.sessionId,
+        workDir: ctx.payload.cwd || undefined,
+        fallbackModel: ctx.payload.model,
+        usdToCnyRate: ctx.config.usdToCnyRate,
+        allowCacheWrite: ctx.allowCacheWrite,
+        deadlineMs,
+      })
+    : null;
+
+  const thinkingEffort =
+    nonEmptyStr(ctx.payload.thinkingEffort) ??
+    nonEmptyStr(session?.thinkingEffort) ??
+    (ctx.needsThinking && Date.now() < deadlineMs
+      ? readConfiguredThinkingEffort({
+          kimiHome: ctx.kimiHome,
+          model: ctx.payload.model,
+          modelAlias: session?.modelAlias ?? session?.cost?.model,
+          env: ctx.env,
+        })
+      : null);
+
+  return { quota, session, thinkingEffort };
+}
+
+function buildGitCollectOptions(ctx: PreparedHudContext, deadlineMs: number): CollectGitOptions {
   const gitDeadlineMs = Math.min(deadlineMs - HUD_SNAPSHOT_RESERVE_MS, Date.now() + HUD_GIT_TIMEOUT_MS);
   return {
-    cwd: prepared.payload.cwd,
-    kimiHome: prepared.kimiHome,
-    ttlMs: prepared.config.gitCacheTtlMs,
+    cwd: ctx.payload.cwd,
+    kimiHome: ctx.kimiHome,
+    ttlMs: ctx.config.gitCacheTtlMs,
     timeoutMs: HUD_GIT_TIMEOUT_MS,
     deadlineMs: gitDeadlineMs,
-    allowCacheWrite: prepared.allowCacheWrite,
+    allowCacheWrite: ctx.allowCacheWrite,
   };
 }
 
 function finalizeHudExecution(
-  prepared: PreparedHudExecution,
+  ctx: PreparedHudContext,
+  telemetry: CollectedHudTelemetry,
   git: GitRepoStatus | null,
   options: HudPipelineOptions,
   deadlineMs: number,
@@ -223,32 +232,32 @@ function finalizeHudExecution(
   const renderNowMs = options.nowMs ?? Date.now();
   let snapshotUrl: string | undefined;
   if (
-    prepared.needsSnapshot &&
+    ctx.needsSnapshot &&
     Date.now() < deadlineMs + HUD_SNAPSHOT_GRACE_MS &&
-    (prepared.session !== null || git !== null || prepared.quota !== null)
+    (telemetry.session !== null || git !== null || telemetry.quota !== null)
   ) {
-    const snapshotKey = prepared.payload.sessionId.trim() || prepared.payload.cwd.trim() || 'default';
+    const snapshotKey = ctx.payload.sessionId.trim() || ctx.payload.cwd.trim() || 'default';
     const snapshotNowMs = Math.floor(renderNowMs / HUD_SNAPSHOT_TIME_BUCKET_MS) * HUD_SNAPSHOT_TIME_BUCKET_MS;
     const markdown = formatSessionSnapshotMarkdown({
-      payload: prepared.payload,
-      session: prepared.session,
-      thinkingEffort: prepared.thinkingEffort,
+      payload: ctx.payload,
+      session: telemetry.session,
+      thinkingEffort: telemetry.thinkingEffort,
       git,
-      quota: prepared.quota,
-      currency: prepared.config.costCurrency,
+      quota: telemetry.quota,
+      currency: ctx.config.costCurrency,
       nowMs: snapshotNowMs,
     });
-    snapshotUrl = writeSnapshotIfChanged(prepared.kimiHome, snapshotKey, markdown)?.fileUrl;
+    snapshotUrl = writeSnapshotIfChanged(ctx.kimiHome, snapshotKey, markdown)?.fileUrl;
   }
 
-  return formatStatusLine(prepared.payload, {
-    color: prepared.color,
-    colorMode: prepared.colorMode,
-    config: prepared.config,
-    session: prepared.session,
-    thinkingEffort: prepared.thinkingEffort,
+  return formatStatusLine(ctx.payload, {
+    color: ctx.color,
+    colorMode: ctx.colorMode,
+    config: ctx.config,
+    session: telemetry.session,
+    thinkingEffort: telemetry.thinkingEffort,
     git,
-    quota: prepared.quota,
+    quota: telemetry.quota,
     snapshotUrl,
     nowMs: renderNowMs,
   });
@@ -256,9 +265,10 @@ function finalizeHudExecution(
 
 export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipelineOptions = {}): string {
   const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
-  const prepared = prepareHudExecution(payload, options, deadlineMs);
-  const git = prepared.needsGit ? collectGitStatus(buildGitCollectOptions(prepared, deadlineMs)) : null;
-  return finalizeHudExecution(prepared, git, options, deadlineMs);
+  const ctx = prepareHudContext(payload, options);
+  const telemetry = collectHudTelemetry(ctx, deadlineMs);
+  const git = ctx.needsGit ? collectGitStatus(buildGitCollectOptions(ctx, deadlineMs)) : null;
+  return finalizeHudExecution(ctx, telemetry, git, options, deadlineMs);
 }
 
 export async function runHudPipelineAsync(
@@ -266,9 +276,14 @@ export async function runHudPipelineAsync(
   options: HudPipelineOptions = {},
 ): Promise<string> {
   const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
-  const prepared = prepareHudExecution(payload, options, deadlineMs);
-  const git = prepared.needsGit ? await collectGitStatusAsync(buildGitCollectOptions(prepared, deadlineMs)) : null;
-  return finalizeHudExecution(prepared, git, options, deadlineMs);
+  const ctx = prepareHudContext(payload, options);
+  // Launch async git subprocesses before sync telemetry reads so OS process spawn overlaps wire/quota/config I/O.
+  const gitPromise = ctx.needsGit
+    ? collectGitStatusAsync(buildGitCollectOptions(ctx, deadlineMs))
+    : Promise.resolve(null);
+  const telemetry = collectHudTelemetry(ctx, deadlineMs);
+  const git = await gitPromise;
+  return finalizeHudExecution(ctx, telemetry, git, options, deadlineMs);
 }
 
 function readBoundedStdin(): Promise<string> {

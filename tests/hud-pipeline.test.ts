@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
+import { collectGitStatus } from '../src/collectors/git-collector.ts';
 import { resolveQuotaCachePath, resolveQuotaLockPath, resolveSnapshotPath } from '../src/core/paths.ts';
 import { parseKimiStatusLinePayload, runHudPipeline, runHudPipelineAsync } from '../src/hud-pipeline.ts';
 import { stripAnsi } from '../src/render/ansi.ts';
@@ -300,6 +301,13 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
       execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' });
       execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
       writeFileSync(path.join(repoDir, 'a.txt'), 'one\ntwo\n', 'utf8');
+
+      // Warm the sync reference cache under a generous CI budget so Windows CPU contention does not
+      // degrade the serial sync baseline, while keeping kimiAsync cold to exercise live async git.
+      const baselineGit = collectGitStatus({ cwd: repoDir, kimiHome: kimiSync, timeoutMs: 2_000 });
+      assert.equal(baselineGit?.dirty, true);
+      assert.equal(baselineGit?.changedFiles, 1);
+      assert.equal(baselineGit?.addedLines, 1);
 
       const payload = { ...PREVIEW_PAYLOAD, cwd: repoDir, gitBranch: 'feat-async', sessionId: '' };
       const now = 1_796_038_380_000;
