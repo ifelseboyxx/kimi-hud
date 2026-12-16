@@ -4,6 +4,18 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-16
+
+### Changed
+
+- Add asynchronous Git collection (`collectGitStatusAsync`, `runGitReadOnlyAsync`) and `runHudPipelineAsync` for the HUD stdin hot path (`dist/hud.mjs`), overlapping `git status` with speculative unstaged `git diff --numstat` and running staged/unstaged diffs in parallel with bounded stdout, `AbortSignal` cancellation, and unref'd termination so slow Windows child handles cannot delay exit.
+- Launch async Git subprocesses before synchronous quota, `wire.jsonl`, and `config.toml` reads in `runHudPipelineAsync` so Git process startup overlaps local telemetry I/O, and raise the HUD Git collection budget from `120ms` to `150ms`.
+- Fast-path plain standalone ASCII `[filter "<name>"]` and `[diff "<name>"]` Git config headers in `src/collectors/git-env.ts` without spawning a `git config` probe subprocess, while keeping `[include]` / `[includeIf]`, complex headers, inline keys, and backslash continuation lines fail-closed on the probe.
+
+### Fixed
+
+- Finish static checks and bundling before spawning `node --test` workers in `scripts/verify.mts`, pass `--template=` in `tests/hud-cli-smoke.test.ts`, and stabilize the async/sync pipeline parity test so `windows-latest` CI does not starve Git smoke tests.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
@@ -84,7 +96,8 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 - **Inspector, popup, and watch pane (`dist/cli.mjs`)**: read-only incremental `wire.jsonl` collector (`v4` cache, symlink refusal, and session-root containment) backing `kimi-hud inspect` (`--json`, `--md`, `--section`, `--session`, `--list`), single-key-dismiss `-p` popups with `--keybindings` templates, and `fs.watch`-driven `kimi-hud watch` (`full`, `compact`, `swarm`, `minimal`).
 - **Configuration, profiles, and installer (`scripts/install.mjs`, `kimi.plugin.json`)**: 2-column `kimi-hud configure -i` TUI with live preview, secret-scrubbed `export-profile` / `import-profile`, `/kimi-hud:setup`, `/kimi-hud:status`, and `/kimi-hud:uninstall` commands plus the `kimi-hud` skill, ownership-checked `wire` / `on` / `off` / `unwire [--purge]` and read-only `doctor`, and space-free Windows `.cmd` shims with 8.3 short-path support.
 
-[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.2.2...v0.3.0
