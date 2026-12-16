@@ -6,7 +6,7 @@ Review-stage judgement standards for `kimi-hud` (complementing `pnpm verify`).
 
 - **Positive controls on blocking tests**: Every test verifying that an attack vector or invalid payload is rejected (`null`, empty output, or throw) must first assert that a valid baseline input succeeds.
 - **`statIfPresentSync` vs `lstatIfPresentSync`**: Reserve `lstatIfPresentSync` for symlink-refusing security boundaries (cache writes, lock files, session files under `$KIMI_CODE_HOME/sessions/`, CLI shim inspection/unlinking).
-- **Credential read-only policy**: Never write, refresh, log, or export `$KIMI_CODE_HOME/credentials/` or OAuth tokens. Background 5h/7d quota polling (disableable via `configure --quota off`) may read only `access_token` / official `api_key` in memory for strict HTTPS allowlisted hosts (`api.kimi.com` / `api.kimi.ai`, no redirects). Profile export must never touch `credentials/` and must sanitize `providers.*.api_key`, `custom_headers`, and `mcp.json` secrets.
+- **Credential read-only policy**: Never write, refresh, log, or export `$KIMI_CODE_HOME/credentials/` or OAuth tokens. Background 5h/7d/1m plan quota polling (disableable via `configure --quota off`) may read only `access_token` / official `api_key` in memory for strict HTTPS allowlisted hosts (`api.kimi.com` / `api.kimi.ai`, no redirects). Profile export must never touch `credentials/` and must sanitize `providers.*.api_key`, `custom_headers`, and `mcp.json` secrets.
 - **Terminal boundary sanitization**: Strip ANSI CSI/OSC/DCS/APC, C0/C1 control characters, CR/LF, and Unicode bidi controls from untrusted external strings (model names, branch names, tool targets, session titles) before rendering.
 
 ## Kimi Code Host Hygiene

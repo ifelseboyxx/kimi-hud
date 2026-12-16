@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { resolveQuotaCachePath, resolveQuotaLockPath, resolveSnapshotPath } from '../src/core/paths.ts';
-import { runHudPipeline } from '../src/hud-pipeline.ts';
+import { parseKimiStatusLinePayload, runHudPipeline } from '../src/hud-pipeline.ts';
 import { stripAnsi } from '../src/render/ansi.ts';
 import { createPreviewQuota, PREVIEW_PAYLOAD } from '../src/render/format-statusline.ts';
 
@@ -178,5 +178,107 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  void it('parses top-level v2.10 usages on stdin payload and collects wire compactions when only compactions is enabled', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-cmp-pipe-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const sessionDir = path.join(kimiHome, 'sessions', 'ws1', 'ses-cmppipe');
+      mkdirSync(path.join(sessionDir, 'agents', 'main'), { recursive: true });
+      const now = Date.parse('2026-11-28T10:00:00Z');
+      writeFileSync(
+        path.join(kimiHome, 'hud-config.json'),
+        `${JSON.stringify({ version: 1, preset: 'minimal', segments: ['model', 'compactions', 'quota'], quotaPolling: false })}\n`,
+        'utf8',
+      );
+      writeFileSync(
+        path.join(kimiHome, 'session_index.jsonl'),
+        `${JSON.stringify({ sessionId: 'ses-cmppipe', sessionDir, workDir: tmpDir })}\n`,
+        'utf8',
+      );
+      writeFileSync(
+        path.join(sessionDir, 'agents', 'main', 'wire.jsonl'),
+        [
+          JSON.stringify({ type: 'full_compaction.begin', agentId: 'main', source: 'auto', time: now - 5_000 }),
+          JSON.stringify({
+            type: 'context.apply_compaction',
+            agentId: 'main',
+            tokensBefore: 200_000,
+            tokensAfter: 35_000,
+            time: now - 4_000,
+          }),
+          JSON.stringify({ type: 'full_compaction.complete', agentId: 'main', time: now - 3_000 }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+
+      const parsed = parseKimiStatusLinePayload({
+        ...PREVIEW_PAYLOAD,
+        cwd: tmpDir,
+        sessionId: 'ses-cmppipe',
+        usages: {
+          limit_5h: { used_ratio: 0.25, reset_time: '2026-11-28T12:00:00Z' },
+          limit_month_total: { used_ratio: 0.3, reset_time: '2026-12-13T10:00:00Z' },
+        },
+      });
+      assert.notEqual(parsed, null);
+      assert.equal(parsed?.quota?.monthly?.remainingPct, 70);
+
+      const line = runHudPipeline(parsed!, {
+        env: { HOME: tmpDir, USERPROFILE: tmpDir, KIMI_CODE_HOME: kimiHome, NO_COLOR: '1' },
+        kimiHome,
+        color: false,
+        nowMs: now,
+      });
+      assert.equal(line, '[K3] │ cmp:1 │ 5h 75%(2h) · 1m 70%(15d)');
+
+      const boosterOnly = parseKimiStatusLinePayload({
+        ...PREVIEW_PAYLOAD,
+        cwd: tmpDir,
+        boosterWallet: {
+          balance: { type: 'BOOSTER', amount: 500_000_000, amountLeft: 250_000_000 },
+          monthlyChargeLimitEnabled: false,
+          monthlyUsed: { priceInCents: 100, currency: 'USD' },
+        },
+      });
+      assert.equal(boosterOnly?.quota?.extraUsage?.balanceCents, 250);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('parses direct top-level stdin quota aliases and honors explicit quota field precedence', () => {
+    assert.equal(parseKimiStatusLinePayload(PREVIEW_PAYLOAD)?.quota, undefined);
+
+    const shortAliases = parseKimiStatusLinePayload({
+      ...PREVIEW_PAYLOAD,
+      '5h': { used_ratio: 0.25 },
+      '1m': { used_ratio: 0.3 },
+      monthCode: { used_ratio: 0.1 },
+    });
+    assert.equal(shortAliases?.quota?.source, 'stdin');
+    assert.equal(shortAliases?.quota?.fiveHour?.remainingPct, 75);
+    assert.equal(shortAliases?.quota?.monthly?.remainingPct, 70);
+    assert.equal(shortAliases?.quota?.monthlyCode?.remainingPct, 90);
+
+    const longAliases = parseKimiStatusLinePayload({
+      ...PREVIEW_PAYLOAD,
+      fiveHour: { limit: 100, used: 20, remaining: 80 },
+      weekly: { limit: 100, used: 40, remaining: 60 },
+      monthTotal: { used_ratio: 0.45 },
+      monthlyCode: { used_ratio: 0.2 },
+    });
+    assert.equal(longAliases?.quota?.fiveHour?.remainingPct, 80);
+    assert.equal(longAliases?.quota?.weekly?.remainingPct, 60);
+    assert.equal(longAliases?.quota?.monthly?.remainingPct, 55);
+    assert.equal(longAliases?.quota?.monthlyCode?.remainingPct, 80);
+
+    const explicitNullQuota = parseKimiStatusLinePayload({
+      ...PREVIEW_PAYLOAD,
+      quota: null,
+      '5h': { used_ratio: 0.25 },
+    });
+    assert.equal(explicitNullQuota?.quota, undefined);
   });
 });

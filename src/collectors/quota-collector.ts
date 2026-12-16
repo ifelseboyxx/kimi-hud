@@ -105,7 +105,10 @@ function savePersistedQuotaCache(kimiHome: string, record: PersistedQuotaCache):
   const cacheLst = lstatIfPresentSync(cacheDir);
   if (cacheLst !== null && (cacheLst.isSymbolicLink() || !cacheLst.isDirectory())) return;
   try {
-    writeFileAtomicSync(resolveQuotaCachePath(kimiHome), `${JSON.stringify(record)}\n`, { mode: 0o600, fsync: false });
+    const serialized = `${JSON.stringify(record)}\n`;
+    if (Buffer.byteLength(serialized, 'utf8') <= MAX_QUOTA_CACHE_BYTES) {
+      writeFileAtomicSync(resolveQuotaCachePath(kimiHome), serialized, { mode: 0o600, fsync: false });
+    }
   } catch {
     // Best-effort cache write only.
   }

@@ -14,6 +14,13 @@ import { sanitizeTimestampMs } from './duration.ts';
 import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from './guards.ts';
 import { DEFAULT_USD_TO_CNY_RATE, estimateUsageCost } from './pricing.ts';
 import {
+  applyCompactionBegin,
+  applyCompactionCancel,
+  applyCompactionComplete,
+  applyContextClear,
+  applyContextCompaction,
+} from './wire-compaction.ts';
+import {
   addBucket,
   applyMcpRecord,
   applyTaskRecord,
@@ -61,6 +68,9 @@ export function createEmptyWireState(): WireAccumulatorState {
     turnCount: 0,
     contextTokens: null,
     compacting: false,
+    activeCompaction: null,
+    compactionCount: 0,
+    lastCompaction: null,
     turnActive: false,
     turnStartedAt: null,
     lastTurnOutcome: null,
@@ -244,11 +254,19 @@ export function applyWireRecord(state: WireAccumulatorState, rawRecord: unknown,
         state.contextTokens = Math.round(rec.tokens);
       return;
     case 'full_compaction.begin':
-      if (agentId === 'main') state.compacting = true;
+      if (agentId === 'main') applyCompactionBegin(state, rec);
+      return;
+    case 'context.apply_compaction':
+      if (agentId === 'main') applyContextCompaction(state, rec);
       return;
     case 'full_compaction.complete':
+      if (agentId === 'main') applyCompactionComplete(state, time);
+      return;
     case 'full_compaction.cancel':
-      if (agentId === 'main') state.compacting = false;
+      if (agentId === 'main') applyCompactionCancel(state);
+      return;
+    case 'context.clear':
+      if (agentId === 'main') applyContextClear(state);
       return;
     case 'subagent.spawned':
     case 'subagent.started':
@@ -401,6 +419,10 @@ export function finalizeSessionMetrics(state: WireAccumulatorState, options: Fin
     },
     contextTokens: state.contextTokens,
     compacting: state.compacting,
+    compaction: {
+      count: state.compactionCount ?? 0,
+      last: state.lastCompaction !== null && state.lastCompaction !== undefined ? { ...state.lastCompaction } : null,
+    },
     turnActive: state.turnActive,
     turnStartedAt: state.turnStartedAt ?? null,
     lastTurnOutcome: state.lastTurnOutcome ?? null,

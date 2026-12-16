@@ -34,6 +34,7 @@ const SESSION_SEGMENTS: ReadonlySet<HudSegmentId> = new Set([
   'tps',
   'perf',
   'cache',
+  'compactions',
   'activity',
   'skills',
   'mcps',
@@ -82,12 +83,7 @@ export function parseKimiStatusLinePayload(raw: unknown): KimiStatusLinePayload 
   const rawThinkingEffort = nonEmptyStr(clean.thinkingEffort) ?? nonEmptyStr(clean.thinkingLevel);
   const thinkingEffort =
     rawThinkingEffort !== undefined ? rawThinkingEffort.slice(0, MAX_THINKING_EFFORT_LEN) : undefined;
-  const quota =
-    clean.quota !== undefined
-      ? parseUsagesApiResponse(clean.quota, Date.now(), 'stdin')
-      : clean.usage !== undefined || clean.limits !== undefined
-        ? parseUsagesApiResponse(clean, Date.now(), 'stdin')
-        : null;
+  const quota = parseUsagesApiResponse(clean.quota !== undefined ? clean.quota : clean, Date.now(), 'stdin');
 
   return {
     model,

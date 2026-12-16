@@ -319,4 +319,93 @@ void describe('wire-collector incremental scanning', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  void it('persists main-agent compactions across wire cache v6 incremental deltas and rejects corrupt compaction invariants', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-cmpcache-'));
+    try {
+      const t0 = 1_796_038_500_000;
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const sessionDir = path.join(kimiHome, 'sessions', 'ws1', 'ses-cmpv6');
+      const mainDir = path.join(sessionDir, 'agents', 'main');
+      mkdirSync(mainDir, { recursive: true });
+      const mainWire = path.join(mainDir, 'wire.jsonl');
+      writeFileSync(
+        path.join(kimiHome, 'session_index.jsonl'),
+        `${JSON.stringify({ sessionId: 'ses-cmpv6', sessionDir, workDir: '/tmp/repo' })}\n`,
+        'utf8',
+      );
+      writeFileSync(
+        mainWire,
+        [
+          JSON.stringify({ type: 'full_compaction.begin', agentId: 'main', source: 'manual', time: t0 }),
+          JSON.stringify({
+            type: 'context.apply_compaction',
+            agentId: 'main',
+            tokensBefore: 264_000,
+            tokensAfter: 40_000,
+            compactedCount: 120,
+            time: t0 + 500,
+          }),
+        ].join('\n') + '\n',
+        'utf8',
+      );
+
+      const mid = collectSessionMetrics({ kimiHome, sessionId: 'ses-cmpv6' });
+      assert.equal(mid?.compacting, true);
+      assert.equal(mid?.compaction?.count, 0);
+
+      appendFileSync(
+        mainWire,
+        `${JSON.stringify({ type: 'full_compaction.complete', agentId: 'main', time: t0 + 1_000 })}\n`,
+        'utf8',
+      );
+      const done = collectSessionMetrics({ kimiHome, sessionId: 'ses-cmpv6' });
+      assert.equal(done?.compacting, false);
+      assert.deepEqual(done?.compaction, {
+        count: 1,
+        last: {
+          trigger: 'manual',
+          tokensBefore: 264_000,
+          tokensAfter: 40_000,
+          compactedMessages: 120,
+          completedAt: t0 + 1_000,
+        },
+      });
+
+      const cachePath = resolveWireCachePath(kimiHome, `ses-cmpv6:${done!.sessionDir!}`);
+      const valid = loadWireCache(cachePath, 'ses-cmpv6', done!.sessionDir!);
+      assert.notEqual(valid, null);
+      assert.equal(valid?.version, 6);
+      assert.equal(valid?.state.compactionCount, 1);
+
+      const assertCorruptRejectedAndHeals = (mutate: (raw: Record<string, unknown>) => void): void => {
+        const snapshot = JSON.parse(readFileSync(cachePath, 'utf8')) as Record<string, unknown>;
+        mutate(snapshot);
+        writeFileSync(cachePath, JSON.stringify(snapshot), 'utf8');
+        assert.equal(loadWireCache(cachePath, 'ses-cmpv6', done!.sessionDir!), null);
+        const healed = collectSessionMetrics({ kimiHome, sessionId: 'ses-cmpv6' });
+        assert.equal(healed?.compaction?.count, 1);
+        assert.equal(healed?.compaction?.last?.trigger, 'manual');
+      };
+
+      assertCorruptRejectedAndHeals((raw) => {
+        (raw.state as Record<string, unknown>).compacting = true;
+      });
+      assertCorruptRejectedAndHeals((raw) => {
+        (raw.state as Record<string, unknown>).compactionCount = 0;
+      });
+      assertCorruptRejectedAndHeals((raw) => {
+        (raw.state as Record<string, unknown>).lastCompaction = null;
+      });
+      assertCorruptRejectedAndHeals((raw) => {
+        raw.version = 5;
+      });
+      assertCorruptRejectedAndHeals((raw) => {
+        const st = raw.state as { lastCompaction: Record<string, unknown> };
+        st.lastCompaction.trigger = 'bogus';
+      });
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

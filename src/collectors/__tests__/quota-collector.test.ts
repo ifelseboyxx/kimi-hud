@@ -6,7 +6,12 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { resolveQuotaCachePath } from '../../core/paths.ts';
-import { readCachedQuota, refreshQuotaCache, resolveKimiQuotaAuth } from '../quota-collector.ts';
+import {
+  loadPersistedQuotaCache,
+  readCachedQuota,
+  refreshQuotaCache,
+  resolveKimiQuotaAuth,
+} from '../quota-collector.ts';
 
 function startMockServer(
   handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
@@ -256,6 +261,78 @@ void describe('quota-collector', () => {
         endpointOverrideForTest: server.url,
       });
       assert.equal(slow?.lastStatus, 'network_error');
+    } finally {
+      await server.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('persists and reloads v2.10 monthly, monthlyCode, basis, and extraUsage fields through quota cache', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-qmonthly-'));
+    const server = await startMockServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          usages: {
+            limit_5h: { used_ratio: 0.27, reset_time: '2026-11-28T12:14:00Z' },
+            limit_month_total: { used_ratio: 0.26, reset_time: '2026-12-13T10:00:00Z' },
+            limit_month_code: { used_ratio: 0.2, reset_time: '2026-12-13T10:00:00Z' },
+          },
+          boosterWallet: {
+            balance: { type: 'BOOSTER', amount: 1_000_000_000, amountLeft: 425_000_000 },
+            monthlyChargeLimitEnabled: true,
+            monthlyChargeLimit: { priceInCents: 5000, currency: 'CNY' },
+            monthlyUsed: { priceInCents: 750, currency: 'CNY' },
+          },
+        }),
+      );
+    });
+
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const credDir = path.join(kimiHome, 'credentials');
+      mkdirSync(credDir, { recursive: true });
+      writeFileSync(
+        path.join(credDir, 'kimi-code.json'),
+        JSON.stringify({ access_token: 'tok-monthly', expires_at: 0 }),
+        'utf8',
+      );
+
+      const baseNow = Date.parse('2026-11-28T10:00:00Z');
+      const refreshed = await refreshQuotaCache({
+        kimiHome,
+        env: {},
+        nowMs: baseNow,
+        ttlMs: 120_000,
+        endpointOverrideForTest: server.url,
+      });
+      assert.equal(refreshed?.lastStatus, 'ok');
+      assert.equal(refreshed?.snapshot?.monthly?.remainingPct, 74);
+      assert.equal(refreshed?.snapshot?.monthly?.basis, 'ratio');
+      assert.equal(refreshed?.snapshot?.monthlyCode?.remainingPct, 80);
+      assert.equal(refreshed?.snapshot?.extraUsage?.balanceCents, 425);
+      assert.equal(refreshed?.snapshot?.extraUsage?.currency, 'CNY');
+
+      const reloaded = loadPersistedQuotaCache(kimiHome);
+      assert.notEqual(reloaded?.snapshot, null);
+      assert.equal(reloaded?.snapshot?.fiveHour?.basis, 'ratio');
+      assert.equal(reloaded?.snapshot?.weekly, null);
+      assert.equal(reloaded?.snapshot?.monthly?.basis, 'ratio');
+      assert.equal(reloaded?.snapshot?.monthly?.remainingPct, 74);
+      assert.equal(reloaded?.snapshot?.monthlyCode?.basis, 'ratio');
+      assert.equal(reloaded?.snapshot?.monthlyCode?.used, 200_000);
+      assert.deepEqual(reloaded?.snapshot?.extraUsage, {
+        balanceCents: 425,
+        totalCents: 1000,
+        monthlyChargeLimitEnabled: true,
+        monthlyChargeLimitCents: 5000,
+        monthlyUsedCents: 750,
+        currency: 'CNY',
+      });
+
+      const cached = readCachedQuota({ kimiHome, nowMs: baseNow + 10_000, ttlMs: 120_000 });
+      assert.equal(cached?.monthly?.remainingPct, 74);
+      assert.equal(cached?.extraUsage?.monthlyUsedCents, 750);
     } finally {
       await server.close();
       rmSync(tmpDir, { recursive: true, force: true });

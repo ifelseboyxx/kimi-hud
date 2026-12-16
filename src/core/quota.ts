@@ -1,5 +1,15 @@
-import type { QuotaSnapshot, QuotaWindowSnapshot } from '../types.ts';
-import { isFiniteNum, isPlainObject, stripUnsafeKeys } from './guards.ts';
+import type {
+  ExtraUsageSnapshot,
+  MonthlyQuotaBreakdown,
+  OrderedQuotaWindow,
+  QuotaSnapshot,
+  QuotaWindowKey,
+  QuotaWindowSnapshot,
+} from '../types.ts';
+import { isFiniteNum, isPlainObject, nonEmptyStr, stripUnsafeKeys } from './guards.ts';
+import { sanitizeTerminalText } from './terminal-text.ts';
+
+export type { OrderedQuotaWindow, QuotaWindowKey };
 
 export const DEFAULT_QUOTA_CACHE_TTL_MS: number = 120_000;
 export const MIN_QUOTA_CACHE_TTL_MS: number = 30_000;
@@ -9,6 +19,10 @@ export const DEFAULT_KIMI_USAGES_URL: string = 'https://api.kimi.com/coding/v1/u
 const ALLOWED_KIMI_HOSTS: ReadonlySet<string> = new Set(['api.kimi.com', 'api.kimi.ai']);
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const RATIO_SCALE = 1_000_000;
+const FIXED_POINT_CENTS = 1_000_000;
+const CURRENCY_CODE_RE = /^[A-Z]{2,8}$/;
+const MAX_DISPLAY_CURRENCY_LEN = 16;
 
 function parseNumericField(raw: unknown): number | null {
   if (isFiniteNum(raw)) return raw;
@@ -78,13 +92,136 @@ export function parseQuotaWindow(raw: unknown): QuotaWindowSnapshot | null {
     return null;
   }
 
-  const resetAtMs = parseTimestampMs(clean.resetTime ?? clean.resetsAt ?? clean.reset_at ?? clean.resetAtMs);
+  const resetAtMs = parseTimestampMs(
+    clean.resetTime ?? clean.reset_time ?? clean.resetsAt ?? clean.reset_at ?? clean.resetAtMs,
+  );
+  const basis = clean.basis === 'ratio' || clean.basis === 'count' ? clean.basis : undefined;
   return {
     limit,
     used,
     remaining,
     remainingPct: computeRemainingPct(remaining, limit),
     resetAtMs,
+    ...(basis !== undefined ? { basis } : {}),
+  };
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function quantizeUsedRatio(usedRatio: number): { readonly used: number; readonly remaining: number } {
+  const clamped = Math.min(1, usedRatio);
+  const used = clamped >= 1 ? RATIO_SCALE : Math.min(RATIO_SCALE - 1, Math.round(clamped * RATIO_SCALE));
+  return { used, remaining: RATIO_SCALE - used };
+}
+
+function parseRatioQuotaWindow(raw: unknown): QuotaWindowSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+  const clean = stripUnsafeKeys(raw);
+  const rawRatio = parseNumericField(clean.used_ratio ?? clean.usedRatio);
+  if (rawRatio === null || rawRatio < 0) return null;
+  const { used, remaining } = quantizeUsedRatio(rawRatio);
+  const resetAtMs = parseTimestampMs(
+    clean.reset_time ?? clean.resetTime ?? clean.resetsAt ?? clean.reset_at ?? clean.resetAtMs,
+  );
+  return {
+    limit: RATIO_SCALE,
+    used,
+    remaining,
+    remainingPct: computeRemainingPct(remaining, RATIO_SCALE),
+    resetAtMs,
+    basis: 'ratio',
+  };
+}
+
+function parseDirectOrRatioQuotaWindow(raw: unknown): QuotaWindowSnapshot | null {
+  return parseQuotaWindow(raw) ?? parseRatioQuotaWindow(raw);
+}
+
+function fixedPointToCents(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  const cents = raw / FIXED_POINT_CENTS;
+  return cents > 0 && cents < 1 ? 1 : Math.round(cents);
+}
+
+function isSafeNonNegInt(n: number | null): n is number {
+  return n !== null && Number.isSafeInteger(n) && n >= 0;
+}
+
+function parseNonNegCents(raw: unknown): number {
+  const n = parseNumericField(raw);
+  return isSafeNonNegInt(n) ? n : 0;
+}
+
+function parseCurrencyCode(raw: unknown): string | null {
+  const s = nonEmptyStr(raw);
+  if (s === undefined) return null;
+  const upper = s.toUpperCase();
+  return CURRENCY_CODE_RE.test(upper) ? upper : null;
+}
+
+function parseBoosterWallet(raw: unknown): ExtraUsageSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+  const clean = stripUnsafeKeys(raw);
+  if (!isPlainObject(clean.balance)) return null;
+  const balance = stripUnsafeKeys(clean.balance);
+  if (balance.type !== 'BOOSTER') return null;
+
+  const rawAmount = parseNumericField(balance.amount);
+  if (!isSafeNonNegInt(rawAmount) || rawAmount === 0) return null;
+  let balanceCents = 0;
+  if (balance.amountLeft !== undefined && balance.amountLeft !== null) {
+    const rawLeft = parseNumericField(balance.amountLeft);
+    if (!isSafeNonNegInt(rawLeft)) return null;
+    balanceCents = fixedPointToCents(rawLeft);
+  }
+  const totalCents = fixedPointToCents(rawAmount);
+
+  const monthlyLimit = isPlainObject(clean.monthlyChargeLimit) ? stripUnsafeKeys(clean.monthlyChargeLimit) : null;
+  const monthlyUsed = isPlainObject(clean.monthlyUsed) ? stripUnsafeKeys(clean.monthlyUsed) : null;
+  const monthlyChargeLimitEnabled = clean.monthlyChargeLimitEnabled === true;
+  const monthlyChargeLimitCents = parseNonNegCents(monthlyLimit?.priceInCents);
+  const monthlyUsedCents = parseNonNegCents(monthlyUsed?.priceInCents);
+  const currency = parseCurrencyCode(monthlyLimit?.currency) ?? parseCurrencyCode(monthlyUsed?.currency) ?? 'USD';
+
+  return {
+    balanceCents,
+    totalCents,
+    monthlyChargeLimitEnabled,
+    monthlyChargeLimitCents,
+    monthlyUsedCents,
+    currency,
+  };
+}
+
+function parseNormalizedExtraUsage(raw: unknown): ExtraUsageSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+  const clean = stripUnsafeKeys(raw);
+  const balanceCents = parseNumericField(clean.balanceCents);
+  const totalCents = parseNumericField(clean.totalCents);
+  const monthlyChargeLimitCents = parseNumericField(clean.monthlyChargeLimitCents);
+  const monthlyUsedCents = parseNumericField(clean.monthlyUsedCents);
+  const currency = parseCurrencyCode(clean.currency);
+  if (
+    !isSafeNonNegInt(balanceCents) ||
+    !isSafeNonNegInt(totalCents) ||
+    totalCents === 0 ||
+    !isSafeNonNegInt(monthlyChargeLimitCents) ||
+    !isSafeNonNegInt(monthlyUsedCents) ||
+    typeof clean.monthlyChargeLimitEnabled !== 'boolean' ||
+    currency === null
+  ) {
+    return null;
+  }
+  return {
+    balanceCents,
+    totalCents,
+    monthlyChargeLimitEnabled: clean.monthlyChargeLimitEnabled,
+    monthlyChargeLimitCents,
+    monthlyUsedCents,
+    currency,
   };
 }
 
@@ -101,27 +238,53 @@ function windowDurationMs(rawWindow: unknown): number | null {
   return null;
 }
 
-export function parseUsagesApiResponse(
-  raw: unknown,
-  nowMs: number = Date.now(),
-  source: 'api' | 'stdin' = 'api',
+interface ParsedQuotaWindows {
+  readonly fiveHour: QuotaWindowSnapshot | null;
+  readonly weekly: QuotaWindowSnapshot | null;
+  readonly monthly: QuotaWindowSnapshot | null;
+  readonly monthlyCode: QuotaWindowSnapshot | null;
+}
+
+function parseNormalizedQuotaSnapshot(
+  clean: Record<string, unknown>,
+  extraUsage: ExtraUsageSnapshot | null,
+  nowMs: number,
+  source: 'api' | 'stdin',
 ): QuotaSnapshot | null {
-  if (!isPlainObject(raw)) return null;
-  const clean = stripUnsafeKeys(raw);
+  const fiveHour = parseDirectOrRatioQuotaWindow(clean.fiveHour ?? clean['5h']);
+  const weekly = parseDirectOrRatioQuotaWindow(clean.weekly ?? clean['7d']);
+  const monthly = parseDirectOrRatioQuotaWindow(clean.monthly ?? clean['1m'] ?? clean.monthTotal);
+  const monthlyCode = parseDirectOrRatioQuotaWindow(clean.monthlyCode ?? clean.monthCode);
+  if (fiveHour === null && weekly === null && monthly === null && monthlyCode === null) return null;
+  return {
+    fiveHour,
+    weekly,
+    monthly,
+    monthlyCode,
+    extraUsage,
+    collectedAt: parseTimestampMs(clean.collectedAt) ?? nowMs,
+    source,
+  };
+}
 
-  // Direct already-normalized shape (e.g. future stdin payload or cached snapshot).
-  const direct5h = parseQuotaWindow(clean.fiveHour ?? clean['5h']);
-  const direct7d = parseQuotaWindow(clean.weekly ?? clean['7d']);
-  if (direct5h !== null || direct7d !== null) {
-    return {
-      fiveHour: direct5h,
-      weekly: direct7d,
-      collectedAt: parseTimestampMs(clean.collectedAt) ?? nowMs,
-      source,
-    };
+function parseRatioUsagesWindows(rawUsages: unknown): ParsedQuotaWindows {
+  if (!isPlainObject(rawUsages)) {
+    return { fiveHour: null, weekly: null, monthly: null, monthlyCode: null };
   }
+  const usages = stripUnsafeKeys(rawUsages);
+  return {
+    fiveHour: parseRatioQuotaWindow(usages.limit_5h),
+    weekly: parseRatioQuotaWindow(usages.limit_7d),
+    monthly: parseRatioQuotaWindow(usages.limit_month_total),
+    monthlyCode: parseRatioQuotaWindow(usages.limit_month_code),
+  };
+}
 
-  // Official Kimi Code /coding/v1/usages response: top-level `usage` (7d) + `limits[]` (5h rolling window).
+function parseLegacyUsagesWindows(clean: Record<string, unknown>): {
+  readonly fiveHour: QuotaWindowSnapshot | null;
+  readonly weekly: QuotaWindowSnapshot | null;
+} {
+  // Legacy Kimi Code /coding/v1/usages response: top-level `usage` (7d) + `limits[]` (5h rolling window).
   let weekly = parseQuotaWindow(clean.usage);
   let fiveHour: QuotaWindowSnapshot | null = null;
   let fallbackShortest: { readonly durationMs: number; readonly window: QuotaWindowSnapshot } | null = null;
@@ -148,14 +311,76 @@ export function parseUsagesApiResponse(
   if (fiveHour === null && fallbackShortest !== null && fallbackShortest.durationMs < SEVEN_DAYS_MS) {
     fiveHour = fallbackShortest.window;
   }
+  return { fiveHour, weekly };
+}
 
-  if (fiveHour === null && weekly === null) return null;
+export function parseUsagesApiResponse(
+  raw: unknown,
+  nowMs: number = Date.now(),
+  source: 'api' | 'stdin' = 'api',
+): QuotaSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+  const clean = stripUnsafeKeys(raw);
+  const extraUsage = parseNormalizedExtraUsage(clean.extraUsage) ?? parseBoosterWallet(clean.boosterWallet);
+
+  const normalized = parseNormalizedQuotaSnapshot(clean, extraUsage, nowMs, source);
+  if (normalized !== null) return normalized;
+
+  const ratioWindows = parseRatioUsagesWindows(clean.usages);
+  const legacyWindows = parseLegacyUsagesWindows(clean);
+  const fiveHour = ratioWindows.fiveHour ?? legacyWindows.fiveHour;
+  const weekly = ratioWindows.weekly ?? legacyWindows.weekly;
+  const { monthly, monthlyCode } = ratioWindows;
+
+  if (fiveHour === null && weekly === null && monthly === null && monthlyCode === null && extraUsage === null) {
+    return null;
+  }
   return {
     fiveHour,
     weekly,
-    collectedAt: nowMs,
+    monthly,
+    monthlyCode,
+    extraUsage,
+    collectedAt: parseTimestampMs(clean.collectedAt) ?? nowMs,
     source,
   };
+}
+
+export function listQuotaWindows(quota: QuotaSnapshot): readonly OrderedQuotaWindow[] {
+  const windows: OrderedQuotaWindow[] = [];
+  if (quota.fiveHour !== null) {
+    windows.push({ key: '5h', label: '5h', longLabel: '5h Rolling Window', window: quota.fiveHour });
+  }
+  if (quota.weekly !== null) {
+    windows.push({ key: '7d', label: '7d', longLabel: '7d Weekly Window', window: quota.weekly });
+  }
+  if (quota.monthly !== null && quota.monthly !== undefined) {
+    windows.push({ key: '1m', label: '1m', longLabel: 'Monthly Window', window: quota.monthly });
+  }
+  return windows;
+}
+
+export function computeMonthlyBreakdown(quota: QuotaSnapshot): MonthlyQuotaBreakdown | null {
+  const monthly = quota.monthly ?? null;
+  const monthlyCode = quota.monthlyCode ?? null;
+  if (monthly === null || monthlyCode === null) return null;
+  if (monthly.limit <= 0 || monthlyCode.limit <= 0) return null;
+  const codeRatio = clamp01(monthlyCode.used / monthlyCode.limit);
+  const totalRatio = clamp01(monthly.used / monthly.limit);
+  const kimiRatio = clamp01(Math.round((totalRatio - codeRatio) * 1e6) / 1e6);
+  return {
+    kimiUsedPct: Math.round(kimiRatio * 100),
+    codeUsedPct: Math.round(codeRatio * 100),
+  };
+}
+
+export function formatExtraUsageAmount(cents: number, currency: string): string {
+  const safeCents = Number.isFinite(cents) ? Math.max(0, cents) : 0;
+  const amount = (safeCents / 100).toFixed(2);
+  const cur = sanitizeTerminalText(currency).slice(0, MAX_DISPLAY_CURRENCY_LEN).trim().toUpperCase();
+  if (cur === 'CNY') return `¥${amount}`;
+  if (cur === 'USD') return `$${amount}`;
+  return cur.length > 0 ? `${amount} ${cur}` : amount;
 }
 
 export function formatResetCountdown(resetAtMs: number | null, nowMs: number = Date.now()): string | null {
@@ -170,6 +395,9 @@ export function formatResetCountdown(resetAtMs: number | null, nowMs: number = D
     return remMin > 0 ? `${String(totalHours)}h${String(remMin)}m` : `${String(totalHours)}h`;
   }
   const days = Math.floor(totalHours / 24);
+  if (days >= 2) {
+    return `${String(days)}d`;
+  }
   const remHours = totalHours % 24;
   return remHours > 0 ? `${String(days)}d${String(remHours)}h` : `${String(days)}d`;
 }

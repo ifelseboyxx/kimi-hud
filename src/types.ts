@@ -1,18 +1,6 @@
-export interface QuotaWindowSnapshot {
-  readonly limit: number;
-  readonly used: number;
-  readonly remaining: number;
-  readonly remainingPct: number;
-  readonly resetAtMs: number | null;
-}
+import type { ActiveCompactionState, CompactionRecord, CompactionSummary, QuotaSnapshot } from './types-telemetry.ts';
 
-export interface QuotaSnapshot {
-  readonly fiveHour: QuotaWindowSnapshot | null;
-  readonly weekly: QuotaWindowSnapshot | null;
-  readonly collectedAt: number;
-  readonly source: 'api' | 'stdin';
-  readonly stale?: boolean;
-}
+export type * from './types-telemetry.ts';
 
 export interface KimiStatusLinePayload {
   readonly model: string;
@@ -46,6 +34,7 @@ export type HudSegmentId =
   | 'tps'
   | 'perf'
   | 'cache'
+  | 'compactions'
   | 'quota'
   | 'cost'
   | 'activity'
@@ -195,6 +184,7 @@ export interface SessionMetrics {
   readonly perf: PerformanceMetrics;
   readonly contextTokens: number | null;
   readonly compacting: boolean;
+  readonly compaction?: CompactionSummary;
   readonly turnActive: boolean;
   readonly turnStartedAt?: number | null;
   readonly lastTurnOutcome?: TurnOutcome | null;
@@ -380,6 +370,9 @@ export interface WireAccumulatorState {
   turnCount?: number;
   contextTokens: number | null;
   compacting: boolean;
+  activeCompaction?: ActiveCompactionState | null;
+  compactionCount?: number;
+  lastCompaction?: CompactionRecord | null;
   turnActive: boolean;
   turnStartedAt?: number | null;
   lastTurnOutcome?: TurnOutcome | null;

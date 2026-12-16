@@ -32,6 +32,16 @@ export const SAMPLE_PREVIEW_SESSION: SessionMetrics = {
   },
   contextTokens: 110_000,
   compacting: false,
+  compaction: {
+    count: 2,
+    last: {
+      trigger: 'manual',
+      tokensBefore: 264_000,
+      tokensAfter: 40_000,
+      compactedMessages: 120,
+      completedAt: 1000,
+    },
+  },
   turnActive: true,
   turnStartedAt: null,
   retryingAttempt: null,
@@ -88,6 +98,7 @@ export const INTERACTIVE_TOGGLES: readonly (readonly [string, HudSegmentId])[] =
   ['d', 'duration'],
   ['e', 'cache'],
   ['f', 'tps'],
+  ['g', 'compactions'],
 ];
 export const INTERACTIVE_TOGGLE_MAP: ReadonlyMap<string, HudSegmentId> = new Map(INTERACTIVE_TOGGLES);
 
@@ -143,7 +154,7 @@ export function renderInteractiveScreen(config: HudConfig, color: boolean, color
     `  [c] Cost currency: ${config.costCurrency} (rate: ${String(config.usdToCnyRate)} CNY/USD)`,
     `  [u] Quota polling: ${config.quotaPolling ? 'on' : 'off'} (TTL ${String(Math.round(config.quotaCacheTtlMs / 1000))}s)`,
     `  [s] Snapshot link: ${config.showSnapshotLink ? 'on' : 'off'}`,
-    '  [1-9,0,a,b,d,e,f] Toggle segments:',
+    '  [1-9,0,a,b,d,e,f,g] Toggle segments:',
     ...toggleRows,
     '----------------------------------------------------------------',
     '  [Enter] Save & exit    [r] Reset defaults    [q / Esc] Cancel',

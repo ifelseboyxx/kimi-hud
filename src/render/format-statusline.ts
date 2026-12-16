@@ -26,6 +26,7 @@ import {
   formatAgentsSegment,
   formatAlertsSegment,
   formatCacheSegment,
+  formatCompactionsSegment,
   formatContextCompact,
   formatDurationSegment,
   formatGitSegment,
@@ -62,19 +63,31 @@ export const PREVIEW_PAYLOAD: KimiStatusLinePayload = {
 export function createPreviewQuota(nowMs: number = Date.now()): QuotaSnapshot {
   return {
     fiveHour: {
-      limit: 100,
-      used: 27,
-      remaining: 73,
+      limit: 1_000_000,
+      used: 270_000,
+      remaining: 730_000,
       remainingPct: 73,
       resetAtMs: nowMs + (2 * 60 + 14) * 60_000,
+      basis: 'ratio',
     },
-    weekly: {
-      limit: 100,
-      used: 26,
-      remaining: 74,
+    weekly: null,
+    monthly: {
+      limit: 1_000_000,
+      used: 260_000,
+      remaining: 740_000,
       remainingPct: 74,
-      resetAtMs: nowMs + (4 * 24 + 6) * 3_600_000,
+      resetAtMs: nowMs + 15 * 24 * 3_600_000,
+      basis: 'ratio',
     },
+    monthlyCode: {
+      limit: 1_000_000,
+      used: 200_000,
+      remaining: 800_000,
+      remainingPct: 80,
+      resetAtMs: nowMs + 15 * 24 * 3_600_000,
+      basis: 'ratio',
+    },
+    extraUsage: null,
     collectedAt: nowMs,
     source: 'api',
   };
@@ -214,6 +227,13 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
         if (session !== null) {
           const cache = formatCacheSegment(session, colorMode);
           if (cache !== null) pushSeg(cache, 2);
+        }
+        break;
+      }
+      case 'compactions': {
+        if (session !== null) {
+          const cmp = formatCompactionsSegment(session, colorMode);
+          if (cmp !== null) pushSeg(cmp, 2);
         }
         break;
       }

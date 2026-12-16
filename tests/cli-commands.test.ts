@@ -376,7 +376,6 @@ void describe('CLI end-to-end commands', () => {
         undefined,
       );
 
-      // Configure --quota off / --quota-ttl and preview show expected 5h/7d behavior.
       assert.equal(runCliProc(['configure', '--quota', 'off', '--quota-ttl', '300'], env).status, 0);
       const cfgRaw = JSON.parse(readFileSync(path.join(kimiHome, 'hud-config.json'), 'utf8')) as {
         quotaPolling: boolean;
@@ -387,7 +386,7 @@ void describe('CLI end-to-end commands', () => {
       const previewOut = runCliProc(['preview', '--no-color'], env);
       assert.equal(previewOut.status, 0);
       assert.ok(previewOut.stdout.includes('5h 73%'));
-      assert.ok(previewOut.stdout.includes('7d 74%'));
+      assert.ok(previewOut.stdout.includes('1m 74%'));
 
       // Configure --enable on a segment omitted by balanced preset materializes segments; switching preset resets it.
       assert.equal(runCliProc(['configure', '--enable', 'context', '--disable', 'git'], env).status, 0);

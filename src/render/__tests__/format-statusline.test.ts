@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import type { QuotaSnapshot, SessionMetrics } from '../../types.ts';
 import { stripAnsi } from '../ansi.ts';
 import { createPreviewQuota, formatStatusLine, PREVIEW_PAYLOAD } from '../format-statusline.ts';
 
@@ -51,14 +52,14 @@ void describe('formatStatusLine', () => {
     assert.equal(stripAnsi(withHttpLink), '[K3] │ ⏵ auto │ kimi-hud git:(main)');
   });
 
-  void it('renders 5h and 7d quota chips and styles stale quota caches without SGR 2 dim', () => {
+  void it('renders 5h and 1m quota chips (plus legacy 7d) and styles stale quota caches without SGR 2 dim', () => {
     const now = Date.parse('2026-11-28T10:00:00Z');
     const q = createPreviewQuota(now);
     const fresh = formatStatusLine(PREVIEW_PAYLOAD, { color: false, quota: q, nowMs: now });
-    assert.ok(fresh.includes('5h 73%(2h14m) · 7d 74%(4d6h)'));
+    assert.ok(fresh.includes('5h 73%(2h14m) · 1m 74%(15d)'));
 
     const stale = formatStatusLine(PREVIEW_PAYLOAD, { color: false, quota: { ...q, stale: true }, nowMs: now });
-    assert.ok(stale.includes('~5h 73%(2h14m) · 7d 74%(4d6h)'));
+    assert.ok(stale.includes('~5h 73%(2h14m) · 1m 74%(15d)'));
 
     const staleAnsi = formatStatusLine(PREVIEW_PAYLOAD, {
       color: true,
@@ -67,6 +68,19 @@ void describe('formatStatusLine', () => {
       nowMs: now,
     });
     assert.equal(staleAnsi.includes('\x1b[2m'), false);
+
+    const allThree: QuotaSnapshot = {
+      ...q,
+      weekly: {
+        limit: 100,
+        used: 30,
+        remaining: 70,
+        remainingPct: 70,
+        resetAtMs: now + 36 * 3_600_000,
+      },
+    };
+    const allLine = formatStatusLine(PREVIEW_PAYLOAD, { color: false, quota: allThree, nowMs: now });
+    assert.ok(allLine.includes('5h 73%(2h14m) · 7d 70%(1d12h) · 1m 74%(15d)'));
   });
 
   void it('renders thinkingEffort inside model brackets with solid effort colors and respects payload > fallback precedence', () => {
@@ -143,8 +157,95 @@ void describe('formatStatusLine', () => {
     // YOLO badge and unified plain text layout match codex-hud style.
     assert.equal(
       stripAnsi(highTc),
-      '[K3.1 Pro ◕ high] │ ⏵⏵ YOLO │ kimi-hud git:(main) │ 5h 73%(2h14m) · 7d 74%(4d6h) │ snapshot',
+      '[K3.1 Pro ◕ high] │ ⏵⏵ YOLO │ kimi-hud git:(main) │ 5h 73%(2h14m) · 1m 74%(15d) │ snapshot',
     );
+  });
+
+  void it('hides cmp:N at 0, renders cmp:N at >=1 across non-minimal presets, and preserves compacting in alerts', () => {
+    const baseSession: SessionMetrics = {
+      sessionId: 'ses-cmp-sl',
+      sessionDir: null,
+      workDir: PREVIEW_PAYLOAD.cwd,
+      title: null,
+      modelAlias: 'kimi-code/k3.1-pro',
+      thinkingEffort: null,
+      permissionMode: 'auto',
+      usage: {
+        inputOther: 1000,
+        output: 200,
+        inputCacheRead: 2000,
+        inputCacheCreation: 0,
+        totalInput: 3000,
+        totalTokens: 3200,
+        cacheHitRate: 2 / 3,
+      },
+      cost: null,
+      perf: {
+        lastTtftMs: null,
+        avgTtftMs: null,
+        lastThroughputTokPerSec: null,
+        avgThroughputTokPerSec: null,
+        lastTurnDurationMs: null,
+        sampleCount: 0,
+      },
+      contextTokens: null,
+      compacting: false,
+      compaction: { count: 0, last: null },
+      turnActive: false,
+      retryingAttempt: null,
+      lastError: null,
+      swarmMode: false,
+      towerMode: false,
+      activeTools: [],
+      recentTools: [],
+      toolCallCount: 0,
+      skills: [],
+      mcps: [],
+      agentsMdFiles: [],
+      subagents: [],
+      todos: { total: 0, done: 0, inProgress: 0, pending: 0, activeTitle: null, items: [] },
+      pendingApprovals: [],
+      backgroundTasks: [],
+      wireFilesScanned: 1,
+      updatedAt: null,
+    };
+
+    const zeroLine = formatStatusLine(PREVIEW_PAYLOAD, { color: false, session: baseSession });
+    assert.equal(zeroLine.includes('cmp:'), false);
+
+    const compactedSession: SessionMetrics = {
+      ...baseSession,
+      compacting: true,
+      compaction: {
+        count: 2,
+        last: {
+          trigger: 'manual',
+          tokensBefore: 264_000,
+          tokensAfter: 40_000,
+          compactedMessages: 120,
+          completedAt: 1000,
+        },
+      },
+    };
+    const balancedLine = formatStatusLine(PREVIEW_PAYLOAD, { color: false, session: compactedSession });
+    assert.ok(balancedLine.includes('compacting'));
+    assert.ok(balancedLine.includes('cmp:2'));
+    assert.ok(balancedLine.indexOf('cache 67%') < balancedLine.indexOf('cmp:2'));
+
+    const disabledLine = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: compactedSession,
+      config: { preset: 'balanced', disabledSegments: ['compactions'] },
+    });
+    assert.equal(disabledLine.includes('cmp:'), false);
+    assert.ok(disabledLine.includes('compacting'));
+
+    const minimalLine = formatStatusLine(PREVIEW_PAYLOAD, {
+      color: false,
+      session: compactedSession,
+      config: { preset: 'minimal' },
+    });
+    assert.equal(minimalLine.includes('cmp:'), false);
   });
 
   void it('sanitizes ANSI escapes and newlines in thinkingEffort', () => {

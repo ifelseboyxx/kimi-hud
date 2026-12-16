@@ -4,14 +4,57 @@ export interface QuotaWindowSnapshot {
 	readonly remaining: number;
 	readonly remainingPct: number;
 	readonly resetAtMs: number | null;
+	readonly basis?: "count" | "ratio";
+}
+export type QuotaWindowKey = "5h" | "7d" | "1m";
+export interface OrderedQuotaWindow {
+	readonly key: QuotaWindowKey;
+	readonly label: QuotaWindowKey;
+	readonly longLabel: string;
+	readonly window: QuotaWindowSnapshot;
+}
+export interface MonthlyQuotaBreakdown {
+	readonly kimiUsedPct: number;
+	readonly codeUsedPct: number;
+}
+export interface ExtraUsageSnapshot {
+	readonly balanceCents: number;
+	readonly totalCents: number;
+	readonly monthlyChargeLimitEnabled: boolean;
+	readonly monthlyChargeLimitCents: number;
+	readonly monthlyUsedCents: number;
+	readonly currency: string;
 }
 export interface QuotaSnapshot {
 	readonly fiveHour: QuotaWindowSnapshot | null;
 	readonly weekly: QuotaWindowSnapshot | null;
+	readonly monthly?: QuotaWindowSnapshot | null;
+	readonly monthlyCode?: QuotaWindowSnapshot | null;
+	readonly extraUsage?: ExtraUsageSnapshot | null;
 	readonly collectedAt: number;
 	readonly source: "api" | "stdin";
 	readonly stale?: boolean;
 }
+export type CompactionTrigger = "manual" | "auto";
+export interface CompactionRecord {
+	readonly trigger: CompactionTrigger | null;
+	readonly tokensBefore: number | null;
+	readonly tokensAfter: number | null;
+	readonly compactedMessages: number | null;
+	readonly completedAt: number | null;
+}
+export interface CompactionSummary {
+	readonly count: number;
+	readonly last: CompactionRecord | null;
+}
+export interface ActiveCompactionState {
+	readonly trigger: CompactionTrigger | null;
+	readonly tokensBefore: number | null;
+	readonly tokensAfter: number | null;
+	readonly compactedMessages: number | null;
+	readonly applied: boolean;
+}
+
 export interface KimiStatusLinePayload {
 	readonly model: string;
 	readonly cwd: string;
@@ -29,7 +72,7 @@ export interface KimiStatusLinePayload {
 export type HudPreset = "balanced" | "compact" | "minimal" | "perf" | "full";
 export type WatchPreset = "full" | "compact" | "swarm" | "minimal";
 export type CostCurrency = "usd" | "cny" | "both";
-export type HudSegmentId = "mode" | "model" | "thinking" | "alerts" | "workspace" | "git" | "duration" | "tps" | "perf" | "cache" | "quota" | "cost" | "activity" | "skills" | "mcps" | "rules" | "agents" | "todos" | "context" | "snapshot";
+export type HudSegmentId = "mode" | "model" | "thinking" | "alerts" | "workspace" | "git" | "duration" | "tps" | "perf" | "cache" | "compactions" | "quota" | "cost" | "activity" | "skills" | "mcps" | "rules" | "agents" | "todos" | "context" | "snapshot";
 export interface HudConfig {
 	readonly version: 1;
 	readonly preset: HudPreset;
@@ -154,6 +197,7 @@ export interface SessionMetrics {
 	readonly perf: PerformanceMetrics;
 	readonly contextTokens: number | null;
 	readonly compacting: boolean;
+	readonly compaction?: CompactionSummary;
 	readonly turnActive: boolean;
 	readonly turnStartedAt?: number | null;
 	readonly lastTurnOutcome?: TurnOutcome | null;
@@ -311,6 +355,9 @@ export interface WireAccumulatorState {
 	turnCount?: number;
 	contextTokens: number | null;
 	compacting: boolean;
+	activeCompaction?: ActiveCompactionState | null;
+	compactionCount?: number;
+	lastCompaction?: CompactionRecord | null;
 	turnActive: boolean;
 	turnStartedAt?: number | null;
 	lastTurnOutcome?: TurnOutcome | null;

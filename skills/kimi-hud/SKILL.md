@@ -20,7 +20,7 @@ Resolve `<PLUGIN_ROOT>` strictly relative to this `SKILL.md` file (`../..`, i.e.
 - Kimi Code CLI executes `$KIMI_CODE_HOME/tui.toml` `[status_line].command` on line 1 of its 2-row footer (strict single-line stdout, 300ms timeout, 1s throttle); line 2 is built-in (`context: XX%`). Default presets omit `context` on line 1 to avoid duplication.
 - **Official plugin vs. `tui.toml` boundary**: Installing/disabling/uninstalling `kimi-hud` via Kimi Code's `/plugins` manager updates `$KIMI_CODE_HOME/plugins/installed.json` and `plugins/managed/kimi-hud/`, and loads/unloads `/kimi-hud:*` commands and this skill — it does **not** touch `$KIMI_CODE_HOME/tui.toml` `[status_line].command`.
 - Always apply `tui.toml` edits immediately inside Kimi Code CLI with `/reload-tui` (no restart required).
-- Never write, refresh, log, or export `$KIMI_CODE_HOME/credentials/` (background 5h/7d quota polling only reads `access_token` in memory for official `api.kimi.com`/`api.kimi.ai` `/usages`, and can be turned off with `configure --quota off`).
+- Never write, refresh, log, or export `$KIMI_CODE_HOME/credentials/` (background 5h/7d/1m plan quota polling only reads `access_token` in memory for official `api.kimi.com`/`api.kimi.ai` `/usages`, and can be turned off with `configure --quota off`).
 
 ## 1. Read-Only Diagnostics First
 

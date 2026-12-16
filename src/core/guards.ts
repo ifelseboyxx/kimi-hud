@@ -30,6 +30,11 @@ export function nonNegInt(value: unknown, fallback = 0): number {
   return Math.floor(value);
 }
 
+export function addSafeNonNegInt(base: number, delta: number): number {
+  const next = base + delta;
+  return Number.isSafeInteger(next) && next >= 0 ? next : base;
+}
+
 export function isSupportedNodeVersion(version: string): boolean {
   const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
   if (!match?.[1] || !match[2]) return false;

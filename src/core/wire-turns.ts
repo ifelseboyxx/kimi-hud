@@ -1,6 +1,6 @@
 import type { TurnOutcome, WireAccumulatorState } from '../types.ts';
 import { computeElapsedMs, sanitizeDurationMs } from './duration.ts';
-import { nonEmptyStr } from './guards.ts';
+import { addSafeNonNegInt, nonEmptyStr } from './guards.ts';
 import { extractErrorMessage, MAX_ERROR_TEXT_LEN, normalizeBoundedId } from './wire-extractors.ts';
 
 export function normalizeTurnId(raw: unknown): string | null {
@@ -23,11 +23,6 @@ function resolveTurnOutcome(type: string, rec: Record<string, unknown>, hasError
     return 'cancelled';
   }
   return 'completed';
-}
-
-function addSafeNonNegInt(base: number, delta: number): number {
-  const next = base + delta;
-  return Number.isSafeInteger(next) && next >= 0 ? next : base;
 }
 
 export function applyTurnStartRecord(

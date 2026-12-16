@@ -1,4 +1,4 @@
-import type { CollectGitOptions, CollectSessionOptions, CostCurrency, CostEstimate, DiscoveredSession, ExecutionDurationSummary, FinalizeSessionOptions, GitRepoStatus, HudConfig, HudPipelineOptions, HudSegmentId, InspectorRenderInput, InspectorRenderOptions, KimiStatusLinePayload, ProfileExportBundle, QuotaSnapshot, QuotaWindowSnapshot, RenderStatusLineOptions, SessionIndexRecord, SessionMetrics, SnapshotRenderInput, TerminalTarget, TokenUsageSummary, TomlValidationResult, WatchRenderOptions, WireAccumulatorState, WriteSnapshotResult } from "./types.mjs";
+import type { CollectGitOptions, CollectSessionOptions, CostCurrency, CostEstimate, DiscoveredSession, ExecutionDurationSummary, FinalizeSessionOptions, GitRepoStatus, HudConfig, HudPipelineOptions, HudSegmentId, InspectorRenderInput, InspectorRenderOptions, KimiStatusLinePayload, MonthlyQuotaBreakdown, OrderedQuotaWindow, ProfileExportBundle, QuotaSnapshot, QuotaWindowSnapshot, RenderStatusLineOptions, SessionIndexRecord, SessionMetrics, SnapshotRenderInput, TerminalTarget, TokenUsageSummary, TomlValidationResult, WatchRenderOptions, WireAccumulatorState, WriteSnapshotResult } from "./types.mjs";
 export declare function collectGitStatus(options: CollectGitOptions): GitRepoStatus | null;
 export declare function findSessionRecordById(kimiHome: string, sessionId: string, allowCacheWrite?: boolean): SessionIndexRecord | null;
 export declare function listRecentSessions(kimiHome: string, options?: {
@@ -31,10 +31,13 @@ export declare function resolveTuiConfigPath(kimiHome: string): string;
 export declare const DEFAULT_USD_TO_CNY_RATE: number;
 export declare function estimateUsageCost(model: string, usage: TokenUsageSummary, usdToCnyRate?: number): CostEstimate | null;
 export declare function formatCostLabel(cost: CostEstimate, currency?: CostCurrency): string;
+export declare function computeMonthlyBreakdown(quota: QuotaSnapshot): MonthlyQuotaBreakdown | null;
 export declare const DEFAULT_QUOTA_CACHE_TTL_MS: number;
+export declare function formatExtraUsageAmount(cents: number, currency: string): string;
 export declare function formatQuotaRemainingPct(win: QuotaWindowSnapshot): string;
 export declare function formatResetCountdown(resetAtMs: number | null, nowMs?: number): string | null;
 export declare function isAllowedOfficialUsagesUrl(rawUrl: string): boolean;
+export declare function listQuotaWindows(quota: QuotaSnapshot): readonly OrderedQuotaWindow[];
 export declare function parseUsagesApiResponse(raw: unknown, nowMs?: number, source?: "api" | "stdin"): QuotaSnapshot | null;
 export declare function resolveOfficialKimiUsagesUrl(baseUrl?: string | null): string | null;
 export declare function mergeRedactedConfigToml(incomingToml: string, existingLocalToml: string | null): string;

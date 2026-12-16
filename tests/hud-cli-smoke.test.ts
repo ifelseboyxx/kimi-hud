@@ -204,7 +204,7 @@ void describe('dist bundles smoke tests', () => {
       encoding: 'utf8',
       timeout: 5_000,
     });
-    assert.equal(out, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 7d 74%(4d6h)\n');
+    assert.equal(out, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 1m 74%(15d)\n');
 
     // Regression guard: dist/cli.mjs must never bundle hud-entry.ts's top-level stdin listener.
     const exitResult = await new Promise<{ readonly code: number | null; readonly stdout: string }>(
@@ -230,6 +230,6 @@ void describe('dist bundles smoke tests', () => {
       },
     );
     assert.equal(exitResult.code, 0);
-    assert.equal(exitResult.stdout, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 7d 74%(4d6h)\n');
+    assert.equal(exitResult.stdout, '[K3] │ ⏵ auto │ kimi-hud git:(main) │ 5h 73%(2h14m) · 1m 74%(15d)\n');
   });
 });

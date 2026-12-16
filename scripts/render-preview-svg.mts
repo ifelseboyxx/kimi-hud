@@ -14,7 +14,7 @@ const PREVIEW_NOW_MS = Date.UTC(2026, 10, 28, 12, 0, 0);
 const LINE_HEIGHT_PX = 24;
 const PAD_TOP_PX = 58;
 const PAD_BOTTOM_PX = 24;
-const SVG_WIDTH_PX = 1200;
+const SVG_WIDTH_PX = 1300;
 const DEFAULT_FILL = '#e2e8f0';
 const DIM_FILL = '#64748b';
 const ESC = String.fromCharCode(0x1b);
@@ -91,6 +91,16 @@ function createPreviewFixture(nowMs: number): {
     },
     contextTokens: 110_000,
     compacting: false,
+    compaction: {
+      count: 2,
+      last: {
+        trigger: 'manual',
+        tokensBefore: 264_000,
+        tokensAfter: 40_000,
+        compactedMessages: 120,
+        completedAt: nowMs - 120_000,
+      },
+    },
     turnActive: true,
     turnStartedAt: nowMs - 84_000,
     retryingAttempt: null,

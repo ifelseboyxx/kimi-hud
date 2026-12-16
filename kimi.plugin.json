@@ -12,7 +12,7 @@
   "interface": {
     "displayName": "Kimi HUD",
     "shortDescription": "Live single-line ANSI statusline, OSC 8 snapshot links, and wire.jsonl telemetry inspector for Kimi Code CLI.",
-    "longDescription": "Live single-line terminal HUD below Kimi Code CLI's prompt, backed by a strictly read-only incremental wire.jsonl collector, cached non-locking Git status, live 5h/7d plan quota with async background caching, offline USD/CNY cost estimation, clickable OSC 8 Markdown snapshots, interactive -p popup inspector, companion watch pane, and sanitized profile migration. Zero runtime dependencies.",
+    "longDescription": "Live single-line terminal HUD below Kimi Code CLI's prompt, backed by a strictly read-only incremental wire.jsonl collector, cached non-locking Git status, live 5h/7d/1m plan quota with async background caching, compaction count tracking, offline USD/CNY cost estimation, clickable OSC 8 Markdown snapshots, interactive -p popup inspector, companion watch pane, and sanitized profile migration. Zero runtime dependencies.",
     "developerName": "ifelseboyxx",
     "category": "DEVELOPER_TOOLS",
     "websiteURL": "https://github.com/ifelseboyxx/kimi-hud#readme"

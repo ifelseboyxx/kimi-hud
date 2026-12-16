@@ -14,7 +14,7 @@ Goal: Ship a fast, zero-dependency, offline-first `kimi-hud` that works immediat
 3. **Cached Non-Locking Git Collector (Done)**
    - `git --no-optional-locks status --porcelain=v2 --branch` + tracked diff stats (`+N -M`), cached under `$KIMI_CODE_HOME/cache/` with configurable TTL and `HEAD`/`index` mtime+size validation (including git worktrees).
 4. **High-Density Single-Line HUD + OSC 8 Snapshot (Done)**
-   - Configurable inline segment order & presets (`balanced`, `compact`, `minimal`, `perf`, `full`) tuned for Kimi Code's right-truncated line 1 (omitting context % already shown on built-in line 2, front-protecting `alerts`, showing restrained `duration` / `tps` / `cache` / `quota` / `cost` by default while keeping `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, and `perf` available via `--enable` or `--preset full`), plus priority-aware `maxLineWidth` compaction.
+   - Configurable inline segment order & presets (`balanced`, `compact`, `minimal`, `perf`, `full`) tuned for Kimi Code's right-truncated line 1 (omitting context % already shown on built-in line 2, front-protecting `alerts`, showing restrained `duration` / `tps` / `cache` / `compactions` / `quota` / `cost` by default while keeping `activity`, `skills`, `mcps`, `rules`, `agents`, `todos`, and `perf` available via `--enable` or `--preset full`), plus priority-aware `maxLineWidth` compaction.
    - Digest-gated `0o600` Markdown snapshot in `$KIMI_CODE_HOME/cache/` linked via OSC 8 `snapshot` tail.
 5. **CLI Inspector & Interactive Popup (`kimi-hud` / `-p`) (Done)**
    - Active/recent session discovery (`--list`, `--session`, `--cwd`), structured `--json`, `--md`, section filters (`context`, `git`, `cost`, `perf`, `tools`, `skills`, `mcps`, `agents`, `todos`), single-key-dismiss `-p` overlay, and `--keybindings` generator (tmux / Kitty / WezTerm / Ghostty / iTerm2).
@@ -31,11 +31,11 @@ Goal: Ship a fast, zero-dependency, offline-first `kimi-hud` that works immediat
    - Live ANSI preview + preset/watch-preset/segment toggles + `costCurrency` (`usd` | `cny` | `both`) + `usdToCnyRate` + strict JSON validation.
 3. **Sanitized Profile Migration (`export-profile` / `import-profile`) (Done)**
    - Export/import sanitized `config.toml`, `tui.toml`, `mcp.json`, `hud-config.json`, and `plugins/installed.json` while redacting secrets, preserving local secrets on merge, and never touching `credentials/`.
-4. **Live 5h / 7d Plan Quota Polling & Caching (Done)**
+4. **Live 5h / 7d / 1m Plan Quota Polling & Caching (Done)**
    - Detached, lock-guarded background refresh against official allowlisted Kimi `/coding/v1/usages` (`api.kimi.com` / `api.kimi.ai`, no redirects, strictly read-only `access_token`, never refreshes OAuth) cached in `0o600` `kimi_hud_quota.json`, rendered across HUD, OSC 8 snapshot, inspector, and `watch` pane (disableable via `configure --quota off`).
 
 ## Upstream Watchlist (Deferred Until Kimi Code Support Lands)
 
 - Multi-line native footer presets (`MoonshotAI/kimi-code#2448`, `#4162`)
 - Automatic width-aware single-line compaction (`#2477`)
-- Native `stdin` 5h/7d plan quota fields & configurable footer line 2 (`#2435`, `#3231` — parser already ready to prefer `stdin` quota when upstream ships)
+- Native `stdin` 5h/7d/1m plan quota fields & configurable footer line 2 (`#2435`, `#3231` — parser already ready to prefer `stdin` quota when upstream ships)

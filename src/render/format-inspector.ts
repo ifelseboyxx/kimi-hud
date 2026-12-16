@@ -2,9 +2,16 @@ import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } f
 import { nonEmptyStr } from '../core/guards.ts';
 import { formatWorkspaceLabel } from '../core/paths.ts';
 import { formatCostLabel } from '../core/pricing.ts';
-import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
+import {
+  computeMonthlyBreakdown,
+  formatExtraUsageAmount,
+  formatQuotaRemainingPct,
+  formatResetCountdown,
+  listQuotaWindows,
+} from '../core/quota.ts';
 import { sanitizeTerminalText, truncatePlainText } from '../core/terminal-text.ts';
 import type {
+  CompactionSummary,
   InspectSection,
   InspectorRenderInput,
   InspectorRenderOptions,
@@ -12,7 +19,7 @@ import type {
   WatchRenderOptions,
 } from '../types.ts';
 import { bold, cyan, dim, green, magenta, red, truncateAnsi, visibleWidth, yellow } from './ansi.ts';
-import { resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
+import { formatCompactionDetails, resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
 
 function fmtCompactNum(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -30,26 +37,26 @@ function renderRule(columns: number, color: boolean): string {
 }
 
 function formatQuotaInspectorValue(quota: QuotaSnapshot, color: boolean, nowMs: number): string | null {
+  const windows = listQuotaWindows(quota);
+  if (windows.length === 0) return null;
   const parts: string[] = [];
   let minPct = 100;
-  if (quota.fiveHour !== null) {
-    const pct = formatQuotaRemainingPct(quota.fiveHour);
-    const cd = formatResetCountdown(quota.fiveHour.resetAtMs, nowMs);
-    parts.push(`5h: ${pct} left${cd !== null ? ` (${cd})` : ''}`);
-    minPct = Math.min(minPct, quota.fiveHour.remainingPct);
+  for (const item of windows) {
+    const pct = formatQuotaRemainingPct(item.window);
+    const cd = formatResetCountdown(item.window.resetAtMs, nowMs);
+    parts.push(`${item.label}: ${pct} left${cd !== null ? ` (${cd})` : ''}`);
+    minPct = Math.min(minPct, item.window.remainingPct);
   }
-  if (quota.weekly !== null) {
-    const pct = formatQuotaRemainingPct(quota.weekly);
-    const cd = formatResetCountdown(quota.weekly.resetAtMs, nowMs);
-    parts.push(`7d: ${pct} left${cd !== null ? ` (${cd})` : ''}`);
-    minPct = Math.min(minPct, quota.weekly.remainingPct);
-  }
-  if (parts.length === 0) return null;
   const text = parts.join(' | ');
   if (quota.stale === true) return dim(`${text} (stale)`, color);
   if (minPct <= 15) return red(text, color);
   if (minPct <= 35) return yellow(text, color);
   return green(text, color);
+}
+
+function formatCompactionInspectorPart(compaction: CompactionSummary): string {
+  const detail = formatCompactionDetails(compaction.last, ' ');
+  return detail !== null ? `cmp:${String(compaction.count)} (${detail})` : `cmp:${String(compaction.count)}`;
 }
 
 export function formatInspectorReport(input: InspectorRenderInput, options: InspectorRenderOptions = {}): string {
@@ -108,6 +115,9 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
     if (session.agentsMdFiles.length > 0) {
       subParts.push(`AGENTS.md:${String(session.agentsMdFiles.length)}`);
     }
+    if (session.compaction !== undefined && session.compaction.count > 0) {
+      subParts.push(formatCompactionInspectorPart(session.compaction));
+    }
     if (subParts.length > 0) {
       lines.push(`         ${dim(subParts.join(' · '), color)}`);
     }
@@ -126,8 +136,30 @@ export function formatInspectorReport(input: InspectorRenderInput, options: Insp
 
   if (want('quota') && quota !== null) {
     const quotaText = formatQuotaInspectorValue(quota, color, nowMs);
+    const breakdown = computeMonthlyBreakdown(quota);
+    const extra = quota.extraUsage ?? null;
     if (quotaText !== null) {
       lines.push(`${bold('Quota', color)}    ${quotaText}`);
+    }
+    if (breakdown !== null) {
+      lines.push(
+        `         ${dim(`kimi ${String(breakdown.kimiUsedPct)}% · code ${String(breakdown.codeUsedPct)}%`, color)}`,
+      );
+    }
+    if (extra !== null) {
+      const cur = sanitizeTerminalText(extra.currency);
+      const bal = formatExtraUsageAmount(extra.balanceCents, cur);
+      const used = formatExtraUsageAmount(extra.monthlyUsedCents, cur);
+      const limitPart =
+        extra.monthlyChargeLimitEnabled && extra.monthlyChargeLimitCents > 0
+          ? `/${formatExtraUsageAmount(extra.monthlyChargeLimitCents, cur)}`
+          : '';
+      const extraText = `Extra: ${bal} left · month ${used}${limitPart}`;
+      if (quotaText !== null) {
+        lines.push(`         ${dim(extraText, color)}`);
+      } else {
+        lines.push(`${bold('Quota', color)}    ${dim(extraText, color)}`);
+      }
     }
   }
 

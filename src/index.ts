@@ -16,10 +16,13 @@ export { loadHudConfigReadOnly, loadHudConfigStrict, saveHudConfigStrict } from 
 export { resolveHudConfigPath, resolveKimiHome, resolveTuiConfigPath } from './core/paths.ts';
 export { DEFAULT_USD_TO_CNY_RATE, estimateUsageCost, formatCostLabel } from './core/pricing.ts';
 export {
+  computeMonthlyBreakdown,
   DEFAULT_QUOTA_CACHE_TTL_MS,
+  formatExtraUsageAmount,
   formatQuotaRemainingPct,
   formatResetCountdown,
   isAllowedOfficialUsagesUrl,
+  listQuotaWindows,
   parseUsagesApiResponse,
   resolveOfficialKimiUsagesUrl,
 } from './core/quota.ts';

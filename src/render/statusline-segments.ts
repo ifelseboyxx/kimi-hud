@@ -1,7 +1,13 @@
 import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
-import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
+import { formatQuotaRemainingPct, formatResetCountdown, listQuotaWindows } from '../core/quota.ts';
 import { sanitizeTerminalText, truncatePlainText } from '../core/terminal-text.ts';
-import type { GitRepoStatus, KimiStatusLinePayload, QuotaSnapshot, SessionMetrics } from '../types.ts';
+import type {
+  CompactionRecord,
+  GitRepoStatus,
+  KimiStatusLinePayload,
+  QuotaSnapshot,
+  SessionMetrics,
+} from '../types.ts';
 import { bold, type ColorInput, cyan, gray, green, magenta, red, white, yellow } from './ansi.ts';
 
 const MAX_SKILL_LABEL_LEN = 18;
@@ -63,29 +69,51 @@ export function formatQuotaSegment(
   nowMs: number,
 ): string | null {
   if (quota === null || quota === undefined) return null;
+  const windows = listQuotaWindows(quota);
+  if (windows.length === 0) return null;
+
   const plainParts: string[] = [];
   const styledParts: string[] = [];
-
-  if (quota.fiveHour !== null) {
-    const pct = formatQuotaRemainingPct(quota.fiveHour);
-    const cd = formatResetCountdown(quota.fiveHour.resetAtMs, nowMs);
-    plainParts.push(cd !== null ? `5h ${pct}(${cd})` : `5h ${pct}`);
-    const pctStyled = colorQuotaPct(pct, quota.fiveHour.remainingPct, color);
+  for (const item of windows) {
+    const pct = formatQuotaRemainingPct(item.window);
+    const cd = formatResetCountdown(item.window.resetAtMs, nowMs);
+    plainParts.push(cd !== null ? `${item.label} ${pct}(${cd})` : `${item.label} ${pct}`);
+    const pctStyled = colorQuotaPct(pct, item.window.remainingPct, color);
     const cdStyled = cd !== null ? gray(`(${cd})`, color) : '';
-    styledParts.push(`${white('5h', color)} ${pctStyled}${cdStyled}`);
+    styledParts.push(`${white(item.label, color)} ${pctStyled}${cdStyled}`);
   }
-  if (quota.weekly !== null) {
-    const pct = formatQuotaRemainingPct(quota.weekly);
-    const cd = formatResetCountdown(quota.weekly.resetAtMs, nowMs);
-    plainParts.push(cd !== null ? `7d ${pct}(${cd})` : `7d ${pct}`);
-    const pctStyled = colorQuotaPct(pct, quota.weekly.remainingPct, color);
-    const cdStyled = cd !== null ? gray(`(${cd})`, color) : '';
-    styledParts.push(`${white('7d', color)} ${pctStyled}${cdStyled}`);
-  }
-  if (plainParts.length === 0) return null;
 
   if (quota.stale === true) return gray(`~${plainParts.join(' · ')}`, color);
   return styledParts.join(` ${gray('·', color)} `);
+}
+
+export function formatCompactTokenCount(count: number): string {
+  if (!Number.isFinite(count) || count < 0) return '0';
+  const rounded = Math.round(count);
+  if (rounded < COMPACT_K_UNIT) return String(rounded);
+  if (rounded < 10_000) {
+    return `${(rounded / COMPACT_K_UNIT).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  if (rounded < COMPACT_M_UNIT) {
+    return `${String(Math.round(rounded / COMPACT_K_UNIT))}k`;
+  }
+  return `${(rounded / COMPACT_M_UNIT).toFixed(1).replace(/\.0$/, '')}M`;
+}
+
+export function formatCompactionDetails(last: CompactionRecord | null, separator: string): string | null {
+  if (last === null) return null;
+  const details: string[] = [];
+  if (last.tokensBefore !== null && last.tokensAfter !== null) {
+    details.push(`${formatCompactTokenCount(last.tokensBefore)} -> ${formatCompactTokenCount(last.tokensAfter)}`);
+  } else if (last.tokensAfter !== null) {
+    details.push(`-> ${formatCompactTokenCount(last.tokensAfter)}`);
+  } else if (last.tokensBefore !== null) {
+    details.push(`${formatCompactTokenCount(last.tokensBefore)} ->`);
+  }
+  if (last.trigger !== null) {
+    details.push(last.trigger);
+  }
+  return details.length > 0 ? details.join(separator) : null;
 }
 
 export function formatModeBadge(
@@ -275,6 +303,12 @@ export function formatCacheSegment(session: SessionMetrics, color: ColorInput): 
   const pctText = `${String(pct)}%`;
   const pctStyled = pct >= 50 ? green(pctText, color) : yellow(pctText, color);
   return `${gray('cache', color)} ${pctStyled}`;
+}
+
+export function formatCompactionsSegment(session: SessionMetrics, color: ColorInput): string | null {
+  const count = session.compaction?.count ?? 0;
+  if (count <= 0) return null;
+  return `${gray('cmp:', color)}${yellow(String(count), color)}`;
 }
 
 export function formatActivitySegment(session: SessionMetrics, color: ColorInput, nowMs: number): string | null {

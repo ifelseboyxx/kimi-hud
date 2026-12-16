@@ -1,6 +1,6 @@
 # Kimi Code CLI Host Contracts
 
-Verified against `MoonshotAI/kimi-code` `main` commit `68d73d06710342af0baa6ad7a30fb00385eda424` (`apps/kimi-code` `v2.8.1`, verified `2026-11-28`). Update this document alongside code and tests whenever upstream contracts evolve.
+Verified against `MoonshotAI/kimi-code` `main` commit `68d73d06710342af0baa6ad7a30fb00385eda424` (`apps/kimi-code` `v2.8.1`, verified `2026-11-28`); `/coding/v1/usages` (`usages.*`, `boosterWallet`) and compaction `wire.jsonl` events (`full_compaction.*`, `context.apply_compaction`, `context.clear`) additionally verified against local `@moonshot-ai/kimi-code` `v2.10.0` (`2026-12-16`). Update this document alongside code and tests whenever upstream contracts evolve.
 
 ## 1. TUI `status_line` Contract
 
@@ -83,7 +83,7 @@ Line 1 is `{"type":"metadata","protocol_version":"1.5","min_protocol_version":"1
 | `context.append_message` / `agent.message.appended` / `turn.steer` | `message: { role, toolCalls, origin, isError, usage, llmTiming?, durationMs }` | Tool call history, skill activations (`origin === 'skill_activation'` or `origin.skillName`), fallback timing/usage |
 | `context.append_loop_event` | `event: { type: 'step.begin' \| 'step.end' \| 'content.part' \| 'tool.call' \| 'tool.result', llmFirstTokenLatencyMs?, llmStreamDurationMs?, toolCallId?, name?, args?, display?, result? }` (`display` may be string or structured object) | In-flight turn phase, TTFT, streaming throughput (`tok/s`), live tool tracking |
 | `token_counting.measured` / `rebased` / `truncated` / `turn_recorded` | `tokens`, `length` | Context budget & compaction tracking |
-| `full_compaction.begin` / `complete` / `cancel` | Compaction lifecycle | Active compaction indicator |
+| `full_compaction.begin` / `context.apply_compaction` / `full_compaction.complete` / `full_compaction.cancel` / `context.clear` | `source` (`manual` \| `auto`), `tokensBefore`, `tokensAfter`, `compactedCount` / `count` | Main-agent active `compacting` state, session compaction count (`cmp:N`, reset on `context.clear`), and last compaction token delta / trigger (subagent records & `micro_compaction.apply` ignored) |
 | `subagent.spawned` / `started` / `completed` / `failed` / `cancelled` | `subagentId`, `subagentName`, `model`, `thinkingEffort`, `swarmIndex`, `runInBackground`, `usage` | Subagent & Swarm chips + cost/token rollup |
 | `swarm_mode.enter` / `exit`, `tower_mode.enter` / `exit` | `agentId` | Active Swarm / Tower mode badges |
 | `mcp.tools_discovered` / `mcp.server_failed` / `mcp.server_failure_resolved` | Server & tool metadata (`serverName`, `enabledNames`, `error`) | Active / failed MCP servers |
@@ -105,11 +105,11 @@ Supported manifest paths: `<plugin_root>/kimi.plugin.json` (preferred) or `<plug
 
 ## 5. Quota Boundary & Upstream Issue Watchlist
 
-- **Plan quota (5h / 7d)**: Not persisted locally by Kimi Code and not yet passed in `stdin`. Kimi Code fetches `https://api.kimi.com/coding/v1/usages` (or `https://api.kimi.ai/coding/v1/usages`) returning top-level `usage` (7d weekly) and `limits[]` (`duration: 300, timeUnit: "TIME_UNIT_MINUTE"` for 5h rolling window), and `config.toml` `[providers.*.oauth].key` may carry an `oauth/` prefix (e.g. `"oauth/kimi-code"`). `kimi-hud` supports both future `stdin` quota fields and default-on (disableable via `configure --quota off`) detached background polling with `0o600` caching (`kimi_hud_quota.json`), cross-process file lock, strict official HTTPS host allowlist (no redirects), read-only `access_token` (never refreshes OAuth), and exponential backoff on `401`/`429`/`5xx`.
+- **Plan quota (5h / 7d / 1m & Extra Usage)**: Not persisted locally by Kimi Code and not yet passed in `stdin`. Kimi Code fetches `https://api.kimi.com/coding/v1/usages` (or `https://api.kimi.ai/coding/v1/usages`), returning v2.10+ ratio windows (`usages.limit_5h`, `usages.limit_7d`, `usages.limit_month_total`, `usages.limit_month_code`, each `{ used_ratio, reset_time? }`) plus optional `boosterWallet` (Extra Usage balance & monthly charge limit), alongside legacy top-level `usage` (7d weekly) and `limits[]` (`duration: 300, timeUnit: "TIME_UNIT_MINUTE"` for 5h rolling window); `config.toml` `[providers.*.oauth].key` may carry an `oauth/` prefix (e.g. `"oauth/kimi-code"`). `kimi-hud` supports both future `stdin` quota fields and default-on (disableable via `configure --quota off`) detached background polling with `0o600` caching (`kimi_hud_quota.json`), cross-process file lock, strict official HTTPS host allowlist (no redirects), read-only `access_token` (never refreshes OAuth), and exponential backoff on `401`/`429`/`5xx`.
 - **Tracked upstream issues in `MoonshotAI/kimi-code`**:
   - `#2448` / `#4162` — Multi-line `status_line.command` output
   - `#2477` — Pass `terminal_width` in `StatusLinePayload`
-  - `#2435` / `#3231` / `#1835` — Expose 5h/7d plan quota and configurable footer line 2
+  - `#2435` / `#3231` / `#1835` — Expose 5h/7d/1m plan quota and configurable footer line 2
   - `#2713` / `#2394` — Expose `thinkingEffort` in `StatusLinePayload`
   - `#3505` / `#2332` — Windows `cmd /s` double-quote stripping bug in `status_line.command`
   - `#3567` — Missing `windowsHide: true` spawning console windows on Windows

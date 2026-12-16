@@ -242,21 +242,23 @@ void describe('pure renderers', () => {
     // When activity is omitted (default balanced), alerts surfaces compacting; when activity is enabled (full), no duplicate.
     const compactingBalanced = formatStatusLine(PREVIEW_PAYLOAD, {
       color: false,
-      session: { ...richSession, compacting: true },
+      session: { ...richSession, compacting: true, compaction: { count: 2, last: null } },
       git: SAMPLE_GIT,
       config: { preset: 'balanced' },
     });
     assert.ok(compactingBalanced.includes('compacting'));
+    assert.ok(compactingBalanced.includes('cmp:2'));
     assert.ok(compactingBalanced.includes('MCP!(1)'));
     assert.ok(compactingBalanced.indexOf('compacting') < compactingBalanced.indexOf('git:(feat/hud ↑2) 4f'));
 
     const compactingFull = formatStatusLine(PREVIEW_PAYLOAD, {
       color: false,
-      session: { ...richSession, compacting: true },
+      session: { ...richSession, compacting: true, compaction: { count: 2, last: null } },
       git: SAMPLE_GIT,
       config: { preset: 'full' },
     });
     assert.equal(compactingFull.split('compacting').length - 1, 1);
+    assert.ok(compactingFull.includes('cmp:2'));
 
     // Priority-aware maxLineWidth drops low-priority chips first while protecting APPROVAL(1) and OSC 8 snapshot.
     const clamped = formatStatusLine(PREVIEW_PAYLOAD, {

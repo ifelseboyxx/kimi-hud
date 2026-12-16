@@ -1,10 +1,16 @@
 import { computeElapsedMs, formatDurationMs, resolveExecutionDurationSummary } from '../core/duration.ts';
 import { nonEmptyStr } from '../core/guards.ts';
 import { formatCostLabel } from '../core/pricing.ts';
-import { formatQuotaRemainingPct, formatResetCountdown } from '../core/quota.ts';
+import {
+  computeMonthlyBreakdown,
+  formatExtraUsageAmount,
+  formatQuotaRemainingPct,
+  formatResetCountdown,
+  listQuotaWindows,
+} from '../core/quota.ts';
 import { sanitizeTerminalText } from '../core/terminal-text.ts';
-import type { SnapshotRenderInput } from '../types.ts';
-import { resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
+import type { CompactionSummary, SnapshotRenderInput } from '../types.ts';
+import { formatCompactionDetails, resolveChangedFiles, resolveConflictedCount } from './statusline-segments.ts';
 
 function fmtNum(n: number): string {
   return n.toLocaleString('en-US');
@@ -30,6 +36,13 @@ function formatMarkdownCodeSpan(value: string | null | undefined, fallback = '-'
   const fence = '`'.repeat(longestRun + 1);
   const pad = content.startsWith('`') || content.endsWith('`') ? ' ' : '';
   return `${fence}${pad}${content}${pad}${fence}`;
+}
+
+function formatCompactionSnapshotLine(compaction: CompactionSummary): string {
+  const detail = formatCompactionDetails(compaction.last, ', ');
+  return detail !== null
+    ? `- **Compactions**: ${String(compaction.count)} (last: ${detail})`
+    : `- **Compactions**: ${String(compaction.count)}`;
 }
 
 export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): string {
@@ -73,21 +86,51 @@ export function formatSessionSnapshotMarkdown(input: SnapshotRenderInput): strin
   } else if (session?.contextTokens !== null && session?.contextTokens !== undefined) {
     lines.push(`- **Context Tokens**: ${fmtNum(session.contextTokens)}`);
   }
+  if (session?.compaction !== undefined && session.compaction.count > 0) {
+    lines.push(formatCompactionSnapshotLine(session.compaction));
+  }
 
   if (quota !== null) {
-    lines.push('', '## Plan Quota (5h / 7d)', '');
-    const staleTag = quota.stale === true ? ' (stale cache)' : '';
-    if (quota.fiveHour !== null) {
-      const cd = formatResetCountdown(quota.fiveHour.resetAtMs, nowMs);
-      lines.push(
-        `- **5h Rolling Window**: ${formatQuotaRemainingPct(quota.fiveHour)} left (${fmtNum(quota.fiveHour.used)} / ${fmtNum(quota.fiveHour.limit)} used${cd !== null ? `, resets in ${cd}` : ''})${staleTag}`,
-      );
-    }
-    if (quota.weekly !== null) {
-      const cd = formatResetCountdown(quota.weekly.resetAtMs, nowMs);
-      lines.push(
-        `- **7d Weekly Window**: ${formatQuotaRemainingPct(quota.weekly)} left (${fmtNum(quota.weekly.used)} / ${fmtNum(quota.weekly.limit)} used${cd !== null ? `, resets in ${cd}` : ''})${staleTag}`,
-      );
+    const windows = listQuotaWindows(quota);
+    const breakdown = computeMonthlyBreakdown(quota);
+    const extra = quota.extraUsage ?? null;
+    if (windows.length > 0 || breakdown !== null || extra !== null) {
+      lines.push('', '## Plan Quota', '');
+      const staleTag = quota.stale === true ? ' (stale cache)' : '';
+      for (const item of windows) {
+        const pctLeft = formatQuotaRemainingPct(item.window);
+        const cd = formatResetCountdown(item.window.resetAtMs, nowMs);
+        const resetPart = cd !== null ? `, resets in ${cd}` : '';
+        if (item.window.basis === 'ratio') {
+          const usedPct =
+            item.window.used <= 0
+              ? 0
+              : item.window.remaining <= 0
+                ? 100
+                : Math.min(99, Math.max(1, Math.round((item.window.used / item.window.limit) * 100)));
+          lines.push(`- **${item.longLabel}**: ${pctLeft} left (${String(usedPct)}% used${resetPart})${staleTag}`);
+        } else {
+          lines.push(
+            `- **${item.longLabel}**: ${pctLeft} left (${fmtNum(item.window.used)} / ${fmtNum(item.window.limit)} used${resetPart})${staleTag}`,
+          );
+        }
+      }
+      if (breakdown !== null) {
+        lines.push(
+          `- **Monthly Breakdown**: kimi ${String(breakdown.kimiUsedPct)}% · code ${String(breakdown.codeUsedPct)}%`,
+        );
+      }
+      if (extra !== null) {
+        const cur = cleanText(extra.currency, 'USD');
+        const bal = formatExtraUsageAmount(extra.balanceCents, cur);
+        const total = formatExtraUsageAmount(extra.totalCents, cur);
+        const used = formatExtraUsageAmount(extra.monthlyUsedCents, cur);
+        const limitPart =
+          extra.monthlyChargeLimitEnabled && extra.monthlyChargeLimitCents > 0
+            ? ` / ${formatExtraUsageAmount(extra.monthlyChargeLimitCents, cur)} monthly limit`
+            : ' used this month';
+        lines.push(`- **Extra Usage**: ${bal} / ${total} remaining (${used}${limitPart})`);
+      }
     }
   }
 

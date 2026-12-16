@@ -9,7 +9,12 @@ import { refreshQuotaCache } from './collectors/quota-collector.ts';
 import { isMainEntry } from './core/fs-utils.ts';
 import { loadHudConfigReadOnly } from './core/hud-config-io.ts';
 import { resolveHudConfigPath, resolveKimiHome, resolveTuiConfigPath } from './core/paths.ts';
-import { formatQuotaRemainingPct, formatResetCountdown } from './core/quota.ts';
+import {
+  formatExtraUsageAmount,
+  formatQuotaRemainingPct,
+  formatResetCountdown,
+  listQuotaWindows,
+} from './core/quota.ts';
 import { renderStatusLine, resolveColorMode, runHudFromStdin } from './hud-pipeline.ts';
 import { createPreviewQuota, PREVIEW_PAYLOAD } from './render/format-statusline.ts';
 
@@ -27,7 +32,7 @@ function printHelp(env: NodeJS.ProcessEnv = process.env): void {
     '  kimi-hud statusline                           Read Kimi Code StatusLinePayload JSON from stdin',
     '  kimi-hud watch [--preset <p>] [--once] [--pane [term]]  Live multi-line companion watch pane',
     '  kimi-hud configure [-i] [--preset <p>] [--currency <usd|cny|both>] [--quota <on|off>] [--quota-ttl <sec>] [--show] [--reset]',
-    '  kimi-hud refresh-quota [--force]                          Refresh cached Kimi Code 5h / 7d plan quota from /usages',
+    '  kimi-hud refresh-quota [--force]                          Refresh cached Kimi Code plan quota (5h / 7d / 1m) from /usages',
     '  kimi-hud wire [--force] [--no-shim] [--bin-dir <dir>]     Wire [status_line].command in tui.toml & install CLI shim',
     '  kimi-hud on | off | unwire [--purge] [--keep-shim]        Toggle or cleanly unwire & sweep caches (--purge removes hud-config.json)',
     '  kimi-hud doctor [--json] [--bin-dir <dir>]                Validate runtime, plugin registry, tui.toml, hud-config & latency',
@@ -113,16 +118,26 @@ export async function runCli(argv: readonly string[], env: NodeJS.ProcessEnv = p
     }
     const result = await refreshQuotaCache({ kimiHome, env, ttlMs: config.quotaCacheTtlMs, force });
     if (result?.snapshot !== null && result?.snapshot !== undefined) {
-      const parts: string[] = [];
-      if (result.snapshot.fiveHour !== null) {
-        const cd = formatResetCountdown(result.snapshot.fiveHour.resetAtMs);
-        parts.push(`5h ${formatQuotaRemainingPct(result.snapshot.fiveHour)}${cd !== null ? ` (${cd})` : ''}`);
+      const parts = listQuotaWindows(result.snapshot).map((item) => {
+        const cd = formatResetCountdown(item.window.resetAtMs);
+        return `${item.label} ${formatQuotaRemainingPct(item.window)}${cd !== null ? ` (${cd})` : ''}`;
+      });
+      if (parts.length === 0) {
+        const monthlyCode = result.snapshot.monthlyCode ?? null;
+        if (monthlyCode !== null) {
+          const cd = formatResetCountdown(monthlyCode.resetAtMs);
+          parts.push(`code ${formatQuotaRemainingPct(monthlyCode)}${cd !== null ? ` (${cd})` : ''}`);
+        }
+        const extra = result.snapshot.extraUsage ?? null;
+        if (extra !== null) {
+          parts.push(`Extra ${formatExtraUsageAmount(extra.balanceCents, extra.currency)}`);
+        }
       }
-      if (result.snapshot.weekly !== null) {
-        const cd = formatResetCountdown(result.snapshot.weekly.resetAtMs);
-        parts.push(`7d ${formatQuotaRemainingPct(result.snapshot.weekly)}${cd !== null ? ` (${cd})` : ''}`);
+      if (parts.length > 0) {
+        process.stdout.write(`Quota (${result.lastStatus}): ${parts.join(' · ')}\n`);
+      } else {
+        process.stdout.write(`Quota refresh status: ${result.lastStatus}\n`);
       }
-      process.stdout.write(`Quota (${result.lastStatus}): ${parts.join(' · ')}\n`);
     } else {
       process.stdout.write(`Quota refresh status: ${result?.lastStatus ?? 'skipped'}\n`);
     }

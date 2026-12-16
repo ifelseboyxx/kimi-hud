@@ -2,9 +2,15 @@ import { MAX_SAFE_TIMESTAMP_MS, MAX_SINGLE_DURATION_MS } from '../core/duration.
 import { lstatIfPresentSync, readFileStrictUtf8Sync, writeFileAtomicSync } from '../core/fs-utils.ts';
 import { isFiniteNum, isPlainObject, stripUnsafeKeys } from '../core/guards.ts';
 import { MAX_BOUNDED_ID_LEN } from '../core/wire-extractors.ts';
-import type { MutableTokenBucket, WireAccumulatorState } from '../types.ts';
+import type {
+  ActiveCompactionState,
+  CompactionRecord,
+  CompactionTrigger,
+  MutableTokenBucket,
+  WireAccumulatorState,
+} from '../types.ts';
 
-export const WIRE_CACHE_VERSION: number = 5;
+export const WIRE_CACHE_VERSION: number = 6;
 export const MAX_WIRE_CACHE_BYTES: number = 2 * 1024 * 1024;
 
 export interface WireFileCursor {
@@ -40,6 +46,58 @@ function isNullableSingleDurationMs(v: unknown): v is number | null {
 
 function isNullableTurnOutcome(v: unknown): boolean {
   return v === null || v === 'completed' || v === 'failed' || v === 'cancelled';
+}
+
+function isNullableCompactionTrigger(v: unknown): v is CompactionTrigger | null {
+  return v === null || v === 'manual' || v === 'auto';
+}
+
+function isNullableNonNegSafeInt(v: unknown): v is number | null {
+  return v === null || isNonNegSafeInt(v);
+}
+
+function parseActiveCompaction(v: unknown): ActiveCompactionState | null | undefined {
+  if (v === null) return null;
+  if (!isPlainObject(v)) return undefined;
+  const c = stripUnsafeKeys(v);
+  if (
+    !isNullableCompactionTrigger(c.trigger) ||
+    !isNullableNonNegSafeInt(c.tokensBefore) ||
+    !isNullableNonNegSafeInt(c.tokensAfter) ||
+    !isNullableNonNegSafeInt(c.compactedMessages) ||
+    typeof c.applied !== 'boolean'
+  ) {
+    return undefined;
+  }
+  return {
+    trigger: c.trigger,
+    tokensBefore: c.tokensBefore,
+    tokensAfter: c.tokensAfter,
+    compactedMessages: c.compactedMessages,
+    applied: c.applied,
+  };
+}
+
+function parseCompactionRecord(v: unknown): CompactionRecord | null | undefined {
+  if (v === null) return null;
+  if (!isPlainObject(v)) return undefined;
+  const c = stripUnsafeKeys(v);
+  if (
+    !isNullableCompactionTrigger(c.trigger) ||
+    !isNullableNonNegSafeInt(c.tokensBefore) ||
+    !isNullableNonNegSafeInt(c.tokensAfter) ||
+    !isNullableNonNegSafeInt(c.compactedMessages) ||
+    !isNullableTimestampMs(c.completedAt)
+  ) {
+    return undefined;
+  }
+  return {
+    trigger: c.trigger,
+    tokensBefore: c.tokensBefore,
+    tokensAfter: c.tokensAfter,
+    compactedMessages: c.compactedMessages,
+    completedAt: c.completedAt,
+  };
 }
 
 function isNullableBoundedId(v: unknown): v is string | null {
@@ -205,6 +263,7 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
     !isNonNegSafeInt(c.turnCount) ||
     !isNullableNonNegNum(c.contextTokens) ||
     typeof c.compacting !== 'boolean' ||
+    !isNonNegSafeInt(c.compactionCount) ||
     typeof c.turnActive !== 'boolean' ||
     !isNullableTimestampMs(c.turnStartedAt) ||
     !isNullableTurnOutcome(c.lastTurnOutcome) ||
@@ -230,6 +289,10 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
     return null;
   }
 
+  const activeCompaction = parseActiveCompaction(c.activeCompaction);
+  const lastCompaction = parseCompactionRecord(c.lastCompaction);
+  if (activeCompaction === undefined || lastCompaction === undefined) return null;
+
   // Cross-field duration accounting invariants reject contradictory persisted states.
   const totalDur = c.totalTurnDurationMs;
   const turnCount = c.turnCount;
@@ -239,6 +302,8 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
   if (lastDur !== null && (turnCount === 0 || totalDur < lastDur)) return null;
   if (lastClosedDur !== null && (turnCount === 0 || totalDur < lastClosedDur)) return null;
   if (!c.turnActive && (c.turnStartedAt !== null || c.activeTurnId !== null)) return null;
+  if (c.compacting !== (activeCompaction !== null)) return null;
+  if (c.compactionCount > 0 !== (lastCompaction !== null)) return null;
 
   for (const todo of c.todos) {
     if (!isPlainObject(todo) || typeof todo.title !== 'string') return null;
@@ -258,6 +323,9 @@ export function hydrateWireCacheState(raw: unknown): WireAccumulatorState | null
 
   return {
     ...(c as unknown as WireAccumulatorState),
+    activeCompaction,
+    compactionCount: c.compactionCount,
+    lastCompaction,
     seenObservedMessageIds: [...(c.seenObservedMessageIds as string[])],
     seenPerfTtftMessageIds: [...(c.seenPerfTtftMessageIds as string[])],
     seenPerfThroughputMessageIds: [...(c.seenPerfThroughputMessageIds as string[])],

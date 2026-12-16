@@ -159,7 +159,7 @@ export async function runDoctorCommand(args: readonly string[], env: NodeJS.Proc
   const quotaCache = loadPersistedQuotaCache(kimiHome);
   checks.push({
     id: 'plan-quota',
-    label: '5h / 7d plan quota',
+    label: 'Plan quota (5h / 7d / 1m)',
     status: !quotaPollingEnabled ? 'pass' : quotaAuth !== null ? 'pass' : 'warn',
     detail: !quotaPollingEnabled
       ? 'Disabled in hud-config.json (pure offline mode; enable via configure --quota on)'

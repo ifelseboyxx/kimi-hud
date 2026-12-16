@@ -15,16 +15,35 @@ void describe('hud-config', () => {
     assert.ok(balancedSegs.includes('duration'));
     assert.ok(balancedSegs.includes('tps'));
     assert.ok(balancedSegs.includes('cache'));
+    assert.ok(balancedSegs.includes('compactions'));
+    assert.ok(balancedSegs.indexOf('compactions') > balancedSegs.indexOf('cache'));
+    assert.ok(balancedSegs.indexOf('compactions') < balancedSegs.indexOf('quota'));
     assert.ok(balancedSegs.includes('quota'));
     assert.ok(balancedSegs.includes('cost'));
     for (const omitted of ['activity', 'skills', 'mcps', 'rules', 'agents', 'todos', 'perf'] as const) {
       assert.equal(balancedSegs.includes(omitted), false, `balanced should omit ${omitted}`);
     }
 
+    const compactSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'compact' });
+    assert.ok(compactSegs.includes('compactions'));
+    assert.ok(compactSegs.indexOf('compactions') > compactSegs.indexOf('duration'));
+    assert.ok(compactSegs.indexOf('compactions') < compactSegs.indexOf('quota'));
+
+    const perfSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'perf' });
+    assert.ok(perfSegs.includes('compactions'));
+    assert.ok(perfSegs.indexOf('compactions') > perfSegs.indexOf('cache'));
+    assert.ok(perfSegs.indexOf('compactions') < perfSegs.indexOf('cost'));
+
     const fullSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'full' });
-    for (const expected of ['activity', 'skills', 'mcps', 'agents', 'todos', 'tps', 'cache'] as const) {
+    for (const expected of ['activity', 'skills', 'mcps', 'agents', 'todos', 'tps', 'cache', 'compactions'] as const) {
       assert.equal(fullSegs.includes(expected), true, `full should include ${expected}`);
     }
+
+    const disabledCompactions = resolveEffectiveSegments({
+      ...DEFAULT_HUD_CONFIG,
+      disabledSegments: ['compactions'],
+    });
+    assert.equal(disabledCompactions.includes('compactions'), false);
 
     const minimalSegs = resolveEffectiveSegments({ ...DEFAULT_HUD_CONFIG, preset: 'minimal' });
     assert.deepEqual(minimalSegs, ['model', 'mode', 'workspace', 'git']);

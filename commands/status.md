@@ -8,7 +8,7 @@ Run `node "<PLUGIN_ROOT>/scripts/install.mjs" doctor` and `node "<PLUGIN_ROOT>/d
 - Official plugin registration and enabled state in `$KIMI_CODE_HOME/plugins/installed.json`
 - Whether `[status_line].command` in `$KIMI_CODE_HOME/tui.toml` is owned by `kimi-hud`
 - Node.js runtime compatibility, standalone bundle health, `hud-config.json` validity, and HUD smoke latency (`< 300ms`)
-- Active session telemetry summary (thinking effort, tokens, offline USD/CNY cost, TTFT/throughput, active tools, subagents/swarm, todos, pending approvals)
+- Active session telemetry summary (thinking effort, 5h/7d/1m plan quota, compaction count, tokens, offline USD/CNY cost, TTFT/throughput, active tools, subagents/swarm, todos, pending approvals)
 - Any warnings or Windows `cmd /s` quoted-path hazards detected
 
 Additional user input (if any): $ARGUMENTS
