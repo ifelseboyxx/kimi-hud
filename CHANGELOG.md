@@ -4,6 +4,21 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- Support Kimi Code v2.10+ `/coding/v1/usages` ratio windows (`limit_5h`, `limit_7d`, `limit_month_total`, `limit_month_code`) and Extra Usage (`boosterWallet`), keeping backward compatibility with legacy top-level `usage` and `limits[]`.
+- Render `1m` remaining quota on the single-line HUD and expose monthly `kimi` vs `code` breakdown plus Extra Usage balance and monthly spend/limit in `inspect`, `watch`, and OSC 8 Markdown snapshots.
+- Track main-session full compactions (`full_compaction.begin` -> `context.apply_compaction` -> `full_compaction.complete`, reset on `context.clear`, ignoring cancelled/unapplied cycles, subagents, and `micro_compaction.apply`) and add the `compactions` HUD segment (`cmp:N`, hidden at `0`, enabled in `balanced`, `compact`, `perf`, and `full` presets with interactive hotkey `g`).
+- Bump the incremental `wire.jsonl` cache schema to v6 with fail-closed validation of compaction invariants and automatic full-rescan recovery from v5 caches.
+
+### Changed
+
+- Format quota reset countdowns `>= 48h` (`days >= 2`) as whole days (such as `15d`) while keeping hour precision below 48 hours (`1d12h`, `3h32m`).
+- Delegate top-level `stdin` quota detection directly to `parseUsagesApiResponse`, enforce safe-integer and currency-code bounds on Extra Usage fields, and surface `code` / `Extra` fallback summaries in `kimi-hud refresh-quota` when standard windows are absent.
+- Update README preview output, SVG banner (`assets/preview.svg`), and preview fixtures to reflect `cmp:N` and v2.10 `5h` / `1m` quota formatting.
+
 ## [0.3.1] - 2026-12-10
 
 ### Fixed
@@ -69,7 +84,8 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 - **Inspector, popup, and watch pane (`dist/cli.mjs`)**: read-only incremental `wire.jsonl` collector (`v4` cache, symlink refusal, and session-root containment) backing `kimi-hud inspect` (`--json`, `--md`, `--section`, `--session`, `--list`), single-key-dismiss `-p` popups with `--keybindings` templates, and `fs.watch`-driven `kimi-hud watch` (`full`, `compact`, `swarm`, `minimal`).
 - **Configuration, profiles, and installer (`scripts/install.mjs`, `kimi.plugin.json`)**: 2-column `kimi-hud configure -i` TUI with live preview, secret-scrubbed `export-profile` / `import-profile`, `/kimi-hud:setup`, `/kimi-hud:status`, and `/kimi-hud:uninstall` commands plus the `kimi-hud` skill, ownership-checked `wire` / `on` / `off` / `unwire [--purge]` and read-only `doctor`, and space-free Windows `.cmd` shims with 8.3 short-path support.
 
-[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.2.1...v0.2.2
