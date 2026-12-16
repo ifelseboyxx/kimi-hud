@@ -1,4 +1,4 @@
-import { collectGitStatus } from './collectors/git-collector.ts';
+import { collectGitStatus, collectGitStatusAsync } from './collectors/git-collector.ts';
 import { readCachedQuota } from './collectors/quota-collector.ts';
 import { writeSnapshotIfChanged } from './collectors/snapshot-writer.ts';
 import { readConfiguredThinkingEffort } from './collectors/thinking-collector.ts';
@@ -12,14 +12,19 @@ import { formatSessionSnapshotMarkdown } from './render/format-snapshot.ts';
 import { formatStatusLine } from './render/format-statusline.ts';
 import type {
   AnsiColorMode,
+  CollectGitOptions,
+  GitRepoStatus,
+  HudConfig,
   HudPipelineOptions,
   HudSegmentId,
   KimiStatusLinePayload,
+  QuotaSnapshot,
   RenderStatusLineOptions,
+  SessionMetrics,
 } from './types.ts';
 
 const HUD_TOTAL_BUDGET_MS = 180;
-const HUD_GIT_TIMEOUT_MS = 120;
+const HUD_GIT_TIMEOUT_MS = 150;
 const HUD_SNAPSHOT_RESERVE_MS = 25;
 const HUD_SNAPSHOT_GRACE_MS = 40;
 const HUD_SNAPSHOT_TIME_BUCKET_MS = 15_000;
@@ -106,8 +111,25 @@ export function renderStatusLine(payload: KimiStatusLinePayload, options?: Rende
   return formatStatusLine(payload, { ...options, color: colorMode !== 'none', colorMode });
 }
 
-export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipelineOptions = {}): string {
-  const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
+interface PreparedHudExecution {
+  readonly payload: KimiStatusLinePayload;
+  readonly kimiHome: string;
+  readonly colorMode: AnsiColorMode;
+  readonly color: boolean;
+  readonly allowCacheWrite: boolean;
+  readonly config: HudConfig;
+  readonly needsGit: boolean;
+  readonly needsSnapshot: boolean;
+  readonly quota: QuotaSnapshot | null;
+  readonly session: SessionMetrics | null;
+  readonly thinkingEffort: string | null;
+}
+
+function prepareHudExecution(
+  payload: KimiStatusLinePayload,
+  options: HudPipelineOptions,
+  deadlineMs: number,
+): PreparedHudExecution {
   const env = options.env ?? process.env;
   const colorMode: AnsiColorMode =
     options.color === false
@@ -165,50 +187,88 @@ export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipel
         })
       : null);
 
-  const gitDeadlineMs = Math.min(deadlineMs - HUD_SNAPSHOT_RESERVE_MS, Date.now() + HUD_GIT_TIMEOUT_MS);
-  const git = needsGit
-    ? collectGitStatus({
-        cwd: payload.cwd,
-        kimiHome,
-        ttlMs: config.gitCacheTtlMs,
-        timeoutMs: HUD_GIT_TIMEOUT_MS,
-        deadlineMs: gitDeadlineMs,
-        allowCacheWrite,
-      })
-    : null;
+  return {
+    payload,
+    kimiHome,
+    colorMode,
+    color,
+    allowCacheWrite,
+    config,
+    needsGit,
+    needsSnapshot,
+    quota,
+    session,
+    thinkingEffort,
+  };
+}
 
+function buildGitCollectOptions(prepared: PreparedHudExecution, deadlineMs: number): CollectGitOptions {
+  const gitDeadlineMs = Math.min(deadlineMs - HUD_SNAPSHOT_RESERVE_MS, Date.now() + HUD_GIT_TIMEOUT_MS);
+  return {
+    cwd: prepared.payload.cwd,
+    kimiHome: prepared.kimiHome,
+    ttlMs: prepared.config.gitCacheTtlMs,
+    timeoutMs: HUD_GIT_TIMEOUT_MS,
+    deadlineMs: gitDeadlineMs,
+    allowCacheWrite: prepared.allowCacheWrite,
+  };
+}
+
+function finalizeHudExecution(
+  prepared: PreparedHudExecution,
+  git: GitRepoStatus | null,
+  options: HudPipelineOptions,
+  deadlineMs: number,
+): string {
   const renderNowMs = options.nowMs ?? Date.now();
   let snapshotUrl: string | undefined;
   if (
-    needsSnapshot &&
+    prepared.needsSnapshot &&
     Date.now() < deadlineMs + HUD_SNAPSHOT_GRACE_MS &&
-    (session !== null || git !== null || quota !== null)
+    (prepared.session !== null || git !== null || prepared.quota !== null)
   ) {
-    const snapshotKey = payload.sessionId.trim() || payload.cwd.trim() || 'default';
+    const snapshotKey = prepared.payload.sessionId.trim() || prepared.payload.cwd.trim() || 'default';
     const snapshotNowMs = Math.floor(renderNowMs / HUD_SNAPSHOT_TIME_BUCKET_MS) * HUD_SNAPSHOT_TIME_BUCKET_MS;
     const markdown = formatSessionSnapshotMarkdown({
-      payload,
-      session,
-      thinkingEffort,
+      payload: prepared.payload,
+      session: prepared.session,
+      thinkingEffort: prepared.thinkingEffort,
       git,
-      quota,
-      currency: config.costCurrency,
+      quota: prepared.quota,
+      currency: prepared.config.costCurrency,
       nowMs: snapshotNowMs,
     });
-    snapshotUrl = writeSnapshotIfChanged(kimiHome, snapshotKey, markdown)?.fileUrl;
+    snapshotUrl = writeSnapshotIfChanged(prepared.kimiHome, snapshotKey, markdown)?.fileUrl;
   }
 
-  return formatStatusLine(payload, {
-    color,
-    colorMode,
-    config,
-    session,
-    thinkingEffort,
+  return formatStatusLine(prepared.payload, {
+    color: prepared.color,
+    colorMode: prepared.colorMode,
+    config: prepared.config,
+    session: prepared.session,
+    thinkingEffort: prepared.thinkingEffort,
     git,
-    quota,
+    quota: prepared.quota,
     snapshotUrl,
     nowMs: renderNowMs,
   });
+}
+
+export function runHudPipeline(payload: KimiStatusLinePayload, options: HudPipelineOptions = {}): string {
+  const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
+  const prepared = prepareHudExecution(payload, options, deadlineMs);
+  const git = prepared.needsGit ? collectGitStatus(buildGitCollectOptions(prepared, deadlineMs)) : null;
+  return finalizeHudExecution(prepared, git, options, deadlineMs);
+}
+
+export async function runHudPipelineAsync(
+  payload: KimiStatusLinePayload,
+  options: HudPipelineOptions = {},
+): Promise<string> {
+  const deadlineMs = Date.now() + HUD_TOTAL_BUDGET_MS;
+  const prepared = prepareHudExecution(payload, options, deadlineMs);
+  const git = prepared.needsGit ? await collectGitStatusAsync(buildGitCollectOptions(prepared, deadlineMs)) : null;
+  return finalizeHudExecution(prepared, git, options, deadlineMs);
 }
 
 function readBoundedStdin(): Promise<string> {
@@ -254,7 +314,7 @@ export async function runHudFromStdin(env: NodeJS.ProcessEnv = process.env): Pro
   if (payload === null) return;
 
   const allowCacheWrite = env.KIMI_HUD_NO_CACHE_WRITE !== '1';
-  const line = runHudPipeline(payload, { env, allowCacheWrite });
+  const line = await runHudPipelineAsync(payload, { env, allowCacheWrite });
   if (line.length > 0) {
     process.stdout.write(`${line}\n`);
   }

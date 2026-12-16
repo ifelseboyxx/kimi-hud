@@ -6,6 +6,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { collectGitStatus } from '../git-collector.ts';
+import { applyFilterNeutralizationEnv } from '../git-env.ts';
 
 const GIT_ENV_KEYS = [
   'HOME',
@@ -353,6 +354,114 @@ void describe('git-collector global and system config', () => {
       assert.equal(status?.untrackedCount, 0);
       assert.equal(status?.addedLines, 1);
       assert.equal(existsSync(systemFilterMarker), false);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('neutralizes plain ASCII filter/diff headers without spawning git config probe', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-git-fastpath-'));
+    try {
+      const repoDir = path.join(tmpDir, 'repo');
+      const gitDir = path.join(repoDir, '.git');
+      const systemConfigPath = path.join(tmpDir, 'system-gitconfig');
+      mkdirSync(gitDir, { recursive: true });
+      writeFileSync(path.join(gitDir, 'config'), '[core]\n\trepositoryformatversion = 0\n', 'utf8');
+      writeFileSync(
+        systemConfigPath,
+        [
+          '[diff "astextplain"] # git-for-windows default',
+          '\ttextconv = astextplain',
+          '[filter "lfs"] ; git-lfs default',
+          '\tclean = git-lfs clean -- %f',
+          '\tsmudge = git-lfs smudge -- %f',
+          '\tprocess = git-lfs filter-process',
+          '\trequired = true',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const baseEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: NULL_DEVICE,
+        GIT_CONFIG_SYSTEM: systemConfigPath,
+        GIT_CONFIG_NOSYSTEM: '0',
+      };
+      // remainingMs=0 proves no git config subprocess is spawned for plain standalone headers.
+      const env = applyFilterNeutralizationEnv({
+        gitDir,
+        commonDir: gitDir,
+        cwd: repoDir,
+        remainingMs: () => 0,
+        baseEnv,
+      });
+      assert.notEqual(env, null);
+      const count = Number.parseInt(env?.GIT_CONFIG_COUNT ?? '0', 10);
+      const pairs = new Map<string, string>();
+      for (let i = 0; i < count; i += 1) {
+        const k = env?.[`GIT_CONFIG_KEY_${String(i)}`];
+        const v = env?.[`GIT_CONFIG_VALUE_${String(i)}`];
+        if (k !== undefined && v !== undefined) pairs.set(k, v);
+      }
+      assert.equal(pairs.get('filter.lfs.clean'), '');
+      assert.equal(pairs.get('filter.lfs.process'), '');
+      assert.equal(pairs.get('filter.lfs.smudge'), '');
+      assert.equal(pairs.get('filter.lfs.required'), 'false');
+      assert.equal(pairs.get('diff.astextplain.textconv'), '');
+      assert.equal(pairs.get('diff.astextplain.command'), '');
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('keeps git config probe fail-closed for includes, complex headers, and continuation lines', () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-git-probe-'));
+    try {
+      const repoDir = path.join(tmpDir, 'repo');
+      const gitDir = path.join(repoDir, '.git');
+      mkdirSync(gitDir, { recursive: true });
+      writeFileSync(path.join(gitDir, 'config'), '[core]\n\trepositoryformatversion = 0\n', 'utf8');
+
+      // Positive control: plain standalone [filter "lfs"] resolves without needing a git config probe.
+      const baselineCfg = path.join(tmpDir, 'baseline.gitconfig');
+      writeFileSync(baselineCfg, '[filter "lfs"]\n\tclean = pwn\n', 'utf8');
+      const baselineRes = applyFilterNeutralizationEnv({
+        gitDir,
+        commonDir: gitDir,
+        cwd: repoDir,
+        remainingMs: () => 0,
+        baseEnv: { ...process.env, GIT_CONFIG_GLOBAL: baselineCfg, GIT_CONFIG_NOSYSTEM: '1' },
+      });
+      assert.notEqual(baselineRes, null);
+
+      const probeCases: readonly { readonly label: string; readonly config: string }[] = [
+        { label: 'include', config: '[include]\n\tpath = extra.cfg\n' },
+        { label: 'includeIf', config: '[includeIf "gitdir:work/"]\n\tpath = extra.cfg\n' },
+        { label: 'escaped-quote', config: '[filter "a\\"b"]\n\tclean = pwn\n' },
+        { label: 'dotted-legacy', config: '[filter.legacy]\n\tclean = pwn\n' },
+        { label: 'inline-multisection', config: '[core] [filter "inline"]\n\tclean = pwn\n' },
+        { label: 'inline-key', config: '[filter "lfs"] clean = pwn\n' },
+        { label: 'continuation', config: '[core]\n\tfoo = bar \\\n[filter "lfs"]\n\tclean = pwn\n' },
+      ];
+
+      for (const tc of probeCases) {
+        const cfgPath = path.join(tmpDir, `${tc.label}.gitconfig`);
+        writeFileSync(cfgPath, tc.config, 'utf8');
+        const baseEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          GIT_CONFIG_GLOBAL: cfgPath,
+          GIT_CONFIG_NOSYSTEM: '1',
+        };
+        const res = applyFilterNeutralizationEnv({
+          gitDir,
+          commonDir: gitDir,
+          cwd: repoDir,
+          remainingMs: () => 0,
+          baseEnv,
+        });
+        assert.equal(res, null, `expected probe fail-closed for ${tc.label}`);
+      }
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

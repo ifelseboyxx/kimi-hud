@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { resolveQuotaCachePath, resolveQuotaLockPath, resolveSnapshotPath } from '../src/core/paths.ts';
-import { parseKimiStatusLinePayload, runHudPipeline } from '../src/hud-pipeline.ts';
+import { parseKimiStatusLinePayload, runHudPipeline, runHudPipelineAsync } from '../src/hud-pipeline.ts';
 import { stripAnsi } from '../src/render/ansi.ts';
 import { createPreviewQuota, PREVIEW_PAYLOAD } from '../src/render/format-statusline.ts';
 
@@ -280,5 +281,37 @@ void describe('runHudPipeline thinkingEffort fallback', () => {
       '5h': { used_ratio: 0.25 },
     });
     assert.equal(explicitNullQuota?.quota, undefined);
+  });
+
+  void it('matches sync runHudPipeline output via runHudPipelineAsync on a dirty git repo', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-async-pipe-'));
+    try {
+      const kimiSync = path.join(tmpDir, 'kimi-sync');
+      const kimiAsync = path.join(tmpDir, 'kimi-async');
+      const repoDir = path.join(tmpDir, 'repo');
+      mkdirSync(kimiSync, { recursive: true });
+      mkdirSync(kimiAsync, { recursive: true });
+      writeFileSync(path.join(kimiSync, 'hud-config.json'), '{"version":1,"quotaPolling":false}\n', 'utf8');
+      writeFileSync(path.join(kimiAsync, 'hud-config.json'), '{"version":1,"quotaPolling":false}\n', 'utf8');
+      execFileSync('git', ['init', '--template=', '-b', 'feat-async', repoDir], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'one\n', 'utf8');
+      execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'one\ntwo\n', 'utf8');
+
+      const payload = { ...PREVIEW_PAYLOAD, cwd: repoDir, gitBranch: 'feat-async', sessionId: '' };
+      const now = 1_796_038_380_000;
+      const syncLine = runHudPipeline(payload, { kimiHome: kimiSync, color: false, nowMs: now });
+      const asyncLine = await runHudPipelineAsync(payload, { kimiHome: kimiAsync, color: false, nowMs: now });
+
+      assert.equal(asyncLine, syncLine);
+      assert.ok(asyncLine.includes('feat-async'));
+      assert.ok(asyncLine.includes('1f'));
+      assert.ok(asyncLine.includes('+1'));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,22 +1,17 @@
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 import { readFileStrictUtf8Sync, statIfPresentSync, writeFileAtomicSync } from '../core/fs-utils.ts';
 import { isFiniteNum, isPlainObject, nonEmptyStr, nonNegInt, stripUnsafeKeys } from '../core/guards.ts';
 import { resolveGitCachePath } from '../core/paths.ts';
 import type { CollectGitOptions, GitRepoStatus } from '../types.ts';
-import {
-  applyFilterNeutralizationEnv,
-  buildCleanGitEnv,
-  MIN_SUBPROCESS_BUDGET_MS,
-  SAFE_GIT_PREFIX_ARGS,
-} from './git-env.ts';
+import { applyFilterNeutralizationEnv, buildCleanGitEnv, runGitReadOnly, runGitReadOnlyAsync } from './git-env.ts';
 import { countUntrackedLines, extractUntrackedPaths, parseNumstatTotals, parsePorcelainV2 } from './git-untracked.ts';
 
 const GIT_CACHE_VERSION = 2;
-const DEFAULT_GIT_TIMEOUT_MS = 120;
+const DEFAULT_GIT_TIMEOUT_MS = 150;
 const DEFAULT_GIT_TTL_MS = 3_000;
 const MAX_GIT_CACHE_BYTES = 64 * 1024;
+const STATUS_ARGS: readonly string[] = ['status', '--porcelain=v2', '--branch', '--untracked-files=all'];
 const SAFE_DIFF_BASE_ARGS: readonly string[] = [
   'diff',
   '--no-color',
@@ -24,6 +19,8 @@ const SAFE_DIFF_BASE_ARGS: readonly string[] = [
   '--no-textconv',
   '--no-relative',
 ];
+const UNSTAGED_DIFF_ARGS: readonly string[] = [...SAFE_DIFF_BASE_ARGS, '--numstat'];
+const STAGED_DIFF_ARGS: readonly string[] = [...SAFE_DIFF_BASE_ARGS, '--cached', '--numstat'];
 
 interface CachedGitEntry {
   readonly version: number;
@@ -142,40 +139,6 @@ function readHeadBranchFallback(meta: GitDirMetadata, nowMs: number): GitRepoSta
   }
 }
 
-function collectDiffNumstat(
-  cwd: string,
-  scope: 'unstaged' | 'staged',
-  timeoutMs: number,
-  env: NodeJS.ProcessEnv,
-): { readonly added: number; readonly deleted: number } | null {
-  const args =
-    scope === 'staged' ? [...SAFE_DIFF_BASE_ARGS, '--cached', '--numstat'] : [...SAFE_DIFF_BASE_ARGS, '--numstat'];
-  const out = runGitReadOnly(cwd, args, timeoutMs, env);
-  return out !== null ? parseNumstatTotals(out) : null;
-}
-
-function runGitReadOnly(
-  cwd: string,
-  args: readonly string[],
-  timeoutMs: number,
-  env: NodeJS.ProcessEnv,
-): string | null {
-  if (timeoutMs < MIN_SUBPROCESS_BUDGET_MS) return null;
-  try {
-    return execFileSync('git', [...SAFE_GIT_PREFIX_ARGS, ...args], {
-      cwd,
-      encoding: 'utf8',
-      timeout: timeoutMs,
-      maxBuffer: 256 * 1024,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      env,
-    });
-  } catch {
-    return null;
-  }
-}
-
 function loadCachedGitEntry(cachePath: string, resolvedCwd: string): CachedGitEntry | null {
   try {
     const raw = readFileStrictUtf8Sync(cachePath, { refuseSymlink: true, maxBytes: MAX_GIT_CACHE_BYTES });
@@ -211,11 +174,26 @@ function loadCachedGitEntry(cachePath: string, resolvedCwd: string): CachedGitEn
   }
 }
 
-export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | null {
-  if (options.cwd.trim().length === 0) return null;
+interface PreparedGitRun {
+  readonly kind: 'run';
+  readonly resolvedCwd: string;
+  readonly meta: GitDirMetadata;
+  readonly nowMs: number;
+  readonly deadlineMs: number;
+  readonly cachePath: string;
+  readonly cached: CachedGitEntry | null;
+  readonly env: NodeJS.ProcessEnv;
+  readonly remaining: () => number;
+  readonly allowCacheWrite: boolean;
+}
+
+type PreparedGitCollection = { readonly kind: 'done'; readonly result: GitRepoStatus | null } | PreparedGitRun;
+
+function prepareGitCollection(options: CollectGitOptions): PreparedGitCollection {
+  if (options.cwd.trim().length === 0) return { kind: 'done', result: null };
   const resolvedCwd = path.resolve(options.cwd);
   const meta = locateGitDir(resolvedCwd);
-  if (meta === null) return null;
+  if (meta === null) return { kind: 'done', result: null };
 
   const nowMs = options.nowMs ?? Date.now();
   const ttlMs = options.ttlMs ?? DEFAULT_GIT_TTL_MS;
@@ -230,7 +208,7 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     cached.headSig === meta.headSig &&
     cached.indexSig === meta.indexSig
   ) {
-    return cached.status;
+    return { kind: 'done', result: cached.status };
   }
 
   const baseEnv = buildCleanGitEnv();
@@ -243,27 +221,37 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     baseEnv,
   });
   if (env === null) {
-    return cached?.status ?? readHeadBranchFallback(meta, nowMs);
+    return { kind: 'done', result: cached?.status ?? readHeadBranchFallback(meta, nowMs) };
   }
 
-  const statusOut = runGitReadOnly(
+  return {
+    kind: 'run',
     resolvedCwd,
-    ['status', '--porcelain=v2', '--branch', '--untracked-files=all'],
-    remaining(),
+    meta,
+    nowMs,
+    deadlineMs,
+    cachePath,
+    cached,
     env,
-  );
-  if (statusOut === null) {
-    return cached?.status ?? readHeadBranchFallback(meta, nowMs);
-  }
+    remaining,
+    allowCacheWrite: options.allowCacheWrite ?? true,
+  };
+}
 
-  const parsed = parsePorcelainV2(statusOut);
+function finalizeGitCollection(
+  ctx: PreparedGitRun,
+  statusOut: string,
+  parsed: ReturnType<typeof parsePorcelainV2>,
+  unstagedOut: string | null,
+  stagedOut: string | null,
+): GitRepoStatus {
   let addedLines = 0;
   let deletedLines = 0;
   let diffComplete = true;
 
   if (parsed.unstagedCount > 0) {
-    const totals = collectDiffNumstat(resolvedCwd, 'unstaged', remaining(), env);
-    if (totals !== null) {
+    if (unstagedOut !== null) {
+      const totals = parseNumstatTotals(unstagedOut);
       addedLines += totals.added;
       deletedLines += totals.deleted;
     } else {
@@ -271,8 +259,8 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     }
   }
   if (parsed.stagedCount > 0) {
-    const totals = collectDiffNumstat(resolvedCwd, 'staged', remaining(), env);
-    if (totals !== null) {
+    if (stagedOut !== null) {
+      const totals = parseNumstatTotals(stagedOut);
       addedLines += totals.added;
       deletedLines += totals.deleted;
     } else {
@@ -280,7 +268,7 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     }
   }
   if (parsed.untrackedCount > 0) {
-    const untrackedStats = countUntrackedLines(meta.repoRoot, extractUntrackedPaths(statusOut), deadlineMs);
+    const untrackedStats = countUntrackedLines(ctx.meta.repoRoot, extractUntrackedPaths(statusOut), ctx.deadlineMs);
     addedLines += untrackedStats.addedLines;
     if (!untrackedStats.complete) diffComplete = false;
   }
@@ -299,23 +287,23 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
     behind: parsed.behind,
     addedLines,
     deletedLines,
-    repoRoot: meta.repoRoot,
-    collectedAt: nowMs,
+    repoRoot: ctx.meta.repoRoot,
+    collectedAt: ctx.nowMs,
   };
 
   // Do not persist partial results if a diff call was skipped or timed out due to deadline.
-  if ((options.allowCacheWrite ?? true) && diffComplete) {
+  if (ctx.allowCacheWrite && diffComplete) {
     try {
       const entry: CachedGitEntry = {
         version: GIT_CACHE_VERSION,
-        cwd: resolvedCwd,
-        headSig: meta.headSig,
-        indexSig: meta.indexSig,
+        cwd: ctx.resolvedCwd,
+        headSig: ctx.meta.headSig,
+        indexSig: ctx.meta.indexSig,
         status,
       };
       const serialized = JSON.stringify(entry);
       if (Buffer.byteLength(serialized, 'utf8') <= MAX_GIT_CACHE_BYTES) {
-        writeFileAtomicSync(cachePath, serialized, { mode: 0o600, fsync: false });
+        writeFileAtomicSync(ctx.cachePath, serialized, { mode: 0o600, fsync: false });
       }
     } catch {
       // Cache persistence is best-effort only.
@@ -323,4 +311,60 @@ export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | nu
   }
 
   return status;
+}
+
+export function collectGitStatus(options: CollectGitOptions): GitRepoStatus | null {
+  const prep = prepareGitCollection(options);
+  if (prep.kind === 'done') return prep.result;
+
+  const statusOut = runGitReadOnly(prep.resolvedCwd, STATUS_ARGS, prep.remaining(), prep.env);
+  if (statusOut === null) {
+    return prep.cached?.status ?? readHeadBranchFallback(prep.meta, prep.nowMs);
+  }
+
+  const parsed = parsePorcelainV2(statusOut);
+  const unstagedOut =
+    parsed.unstagedCount > 0 ? runGitReadOnly(prep.resolvedCwd, UNSTAGED_DIFF_ARGS, prep.remaining(), prep.env) : null;
+  const stagedOut =
+    parsed.stagedCount > 0 ? runGitReadOnly(prep.resolvedCwd, STAGED_DIFF_ARGS, prep.remaining(), prep.env) : null;
+
+  return finalizeGitCollection(prep, statusOut, parsed, unstagedOut, stagedOut);
+}
+
+export async function collectGitStatusAsync(options: CollectGitOptions): Promise<GitRepoStatus | null> {
+  const prep = prepareGitCollection(options);
+  if (prep.kind === 'done') return prep.result;
+
+  const initialBudget = prep.remaining();
+  // Overlap git status + unstaged numstat on cold or dirty repos so Windows stays within a single git spawn RTT.
+  const shouldSpeculateUnstaged = prep.cached === null || prep.cached.status.unstagedCount > 0;
+  const diffAbort = new AbortController();
+  const statusPromise = runGitReadOnlyAsync(prep.resolvedCwd, STATUS_ARGS, initialBudget, prep.env);
+  const speculativeUnstagedPromise = shouldSpeculateUnstaged
+    ? runGitReadOnlyAsync(prep.resolvedCwd, UNSTAGED_DIFF_ARGS, initialBudget, prep.env, diffAbort.signal)
+    : null;
+
+  const statusOut = await statusPromise;
+  if (statusOut === null) {
+    diffAbort.abort();
+    return prep.cached?.status ?? readHeadBranchFallback(prep.meta, prep.nowMs);
+  }
+
+  const parsed = parsePorcelainV2(statusOut);
+  if (parsed.unstagedCount === 0) {
+    diffAbort.abort();
+  }
+
+  const unstagedPromise =
+    parsed.unstagedCount > 0
+      ? (speculativeUnstagedPromise ??
+        runGitReadOnlyAsync(prep.resolvedCwd, UNSTAGED_DIFF_ARGS, prep.remaining(), prep.env))
+      : Promise.resolve(null);
+  const stagedPromise =
+    parsed.stagedCount > 0
+      ? runGitReadOnlyAsync(prep.resolvedCwd, STAGED_DIFF_ARGS, prep.remaining(), prep.env)
+      : Promise.resolve(null);
+
+  const [unstagedOut, stagedOut] = await Promise.all([unstagedPromise, stagedPromise]);
+  return finalizeGitCollection(prep, statusOut, parsed, unstagedOut, stagedOut);
 }

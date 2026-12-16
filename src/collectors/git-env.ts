@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -7,9 +7,11 @@ import { readBufferSafeSync } from '../core/fs-utils.ts';
 export const MIN_SUBPROCESS_BUDGET_MS = 20;
 
 const MAX_GIT_CONFIG_BYTES = 256 * 1024;
+const MAX_GIT_STDOUT_BYTES = 256 * 1024;
 const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null';
 const UTF8_BOM_LATIN1 = '\u00ef\u00bb\u00bf';
 const SECTION_PROBE_RE = /\[\s*(?:include\b|includeif\b|extensions\b|filter\b|diff(?:\s+"|\.))/i;
+const SIMPLE_DRIVER_HEADER_RE = /^\s*\[(filter|diff)\s+"([A-Za-z0-9_.-]+)"\]\s*(?:[#;].*)?$/i;
 const DRIVER_SECTION_RE = /\[\s*([A-Za-z0-9_-]+)(?:\s+"((?:\\.|[^"\\])+)"|\.([^\s\]]+))?\s*\]/g;
 const FILTER_DRIVER_KEY_RE = /^filter\.(.+)\.(clean|process|smudge|required)$/i;
 
@@ -161,12 +163,30 @@ function collectExternalGitConfigPaths(cwd: string, env: NodeJS.ProcessEnv): rea
   return paths;
 }
 
+function hasOddTrailingBackslashes(line: string): boolean {
+  let count = 0;
+  for (let i = line.length - 1; i >= 0 && line[i] === '\\'; i -= 1) count += 1;
+  return count % 2 === 1;
+}
+
 function collectConfigDriverHints(raw: string, state: ConfigScanState): void {
   const text = raw.startsWith(UTF8_BOM_LATIN1) ? raw.slice(UTF8_BOM_LATIN1.length) : raw;
+  let prevContinued = false;
   for (const line of text.split(/\r?\n/)) {
+    const continued = hasOddTrailingBackslashes(line);
     if (/^\s*worktreeconfig\s*=/i.test(line)) {
       state.needsProbe = true;
+      prevContinued = continued;
       continue;
+    }
+    if (!prevContinued) {
+      const simple = SIMPLE_DRIVER_HEADER_RE.exec(line);
+      if (simple?.[1] && simple[2]) {
+        if (simple[1].toLowerCase() === 'filter') state.filterNames.add(simple[2]);
+        else state.diffNames.add(simple[2]);
+        prevContinued = continued;
+        continue;
+      }
     }
     if (SECTION_PROBE_RE.test(line)) {
       state.needsProbe = true;
@@ -181,6 +201,7 @@ function collectConfigDriverHints(raw: string, state: ConfigScanState): void {
         state.diffNames.add(sub);
       }
     }
+    prevContinued = continued;
   }
 }
 
@@ -291,4 +312,126 @@ export function applyFilterNeutralizationEnv(options: FilterNeutralizationOption
   }
   nextEnv.GIT_CONFIG_COUNT = String(idx);
   return nextEnv;
+}
+
+export function runGitReadOnly(
+  cwd: string,
+  args: readonly string[],
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv,
+): string | null {
+  if (timeoutMs < MIN_SUBPROCESS_BUDGET_MS) return null;
+  try {
+    return execFileSync('git', [...SAFE_GIT_PREFIX_ARGS, ...args], {
+      cwd,
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      maxBuffer: MAX_GIT_STDOUT_BYTES,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function runGitReadOnlyAsync(
+  cwd: string,
+  args: readonly string[],
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (timeoutMs < MIN_SUBPROCESS_BUDGET_MS || signal?.aborted === true) {
+    return Promise.resolve(null);
+  }
+  return new Promise<string | null>((resolve) => {
+    let child;
+    try {
+      child = spawn('git', [...SAFE_GIT_PREFIX_ARGS, ...args], {
+        cwd,
+        env,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      resolve(null);
+      return;
+    }
+
+    const stdout = child.stdout;
+    if (stdout === null) {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignore kill error on already-exited child.
+      }
+      child.unref();
+      resolve(null);
+      return;
+    }
+
+    let settled = false;
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    const terminate = (): void => {
+      try {
+        stdout.destroy();
+      } catch {
+        // Ignore stream destroy error.
+      }
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignore kill error if process already exited.
+      }
+      // Unref so a slow Windows grandchild holding the pipe cannot delay HUD stdout exit.
+      child.unref();
+    };
+
+    const finish = (value: string | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(value);
+    };
+
+    const onAbort = (): void => {
+      terminate();
+      finish(null);
+    };
+
+    const timer = setTimeout(() => {
+      terminate();
+      finish(null);
+    }, timeoutMs);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    stdout.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_GIT_STDOUT_BYTES) {
+        terminate();
+        finish(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    stdout.on('error', () => {
+      finish(null);
+    });
+
+    child.on('error', () => {
+      finish(null);
+    });
+
+    child.on('close', (code, exitSignal) => {
+      finish(code === 0 && exitSignal === null ? Buffer.concat(chunks).toString('utf8') : null);
+    });
+  });
 }

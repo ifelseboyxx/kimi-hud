@@ -74,19 +74,17 @@ function runPnpmStep(name: string, args: readonly string[]): Promise<StepOutcome
 
 export async function runVerify(): Promise<number> {
   const totalStart = Date.now();
-  const staticSteps = Promise.all([
+  // Finish CPU-heavy static checks and bundling before spawning test workers so Windows git smoke tests are not starved.
+  const [lintRes, formatRes, typecheckRes, buildRes] = await Promise.all([
     runPnpmStep('lint', ['run', 'lint']),
     runPnpmStep('format:check', ['run', 'format:check']),
     runPnpmStep('typecheck', ['run', 'typecheck']),
+    runPnpmStep('build', ['run', 'build']),
   ]);
-  const buildAndTest = runPnpmStep('build', ['run', 'build']).then(async (buildRes) => {
-    if (isStepFailure(buildRes)) return [buildRes];
-    const testRes = await runPnpmStep('test', ['run', 'test']);
-    return [buildRes, testRes];
-  });
-
-  const [staticOutcomes, pipelineOutcomes] = await Promise.all([staticSteps, buildAndTest]);
-  const all = [...staticOutcomes, ...pipelineOutcomes];
+  const all: StepOutcome[] = [lintRes, formatRes, typecheckRes, buildRes];
+  if (!isStepFailure(buildRes)) {
+    all.push(await runPnpmStep('test', ['run', 'test']));
+  }
   const failed = all.filter(isStepFailure);
 
   for (const item of all) {

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-import { collectGitStatus } from '../git-collector.ts';
+import { collectGitStatus, collectGitStatusAsync } from '../git-collector.ts';
 import { countBufferLines, countUntrackedLines, unquoteGitPath } from '../git-untracked.ts';
 
 void describe('git-collector', () => {
@@ -198,6 +198,116 @@ void describe('git-collector', () => {
       assert.equal(status?.untrackedCount, process.platform === 'win32' ? 4 : 6);
       assert.equal(status?.addedLines, 6);
       assert.equal(status?.deletedLines, 1);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('collects staged, unstaged, and untracked totals via collectGitStatusAsync matching sync collectGitStatus', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-git-async-'));
+    try {
+      const kimiHomeSync = path.join(tmpDir, 'kimi-sync');
+      const kimiHomeAsync = path.join(tmpDir, 'kimi-async');
+      const repoDir = path.join(tmpDir, 'repo');
+      execFileSync('git', ['init', '--template=', '-b', 'main', repoDir], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nline2\n', 'utf8');
+      execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+
+      // Clean cold repo: speculative unstaged diff is aborted cleanly when status reports clean.
+      const cleanAsync = await collectGitStatusAsync({
+        cwd: repoDir,
+        kimiHome: kimiHomeAsync,
+        ttlMs: 0,
+        timeoutMs: 2_000,
+        nowMs: 5_000,
+      });
+      assert.equal(cleanAsync?.branch, 'main');
+      assert.equal(cleanAsync?.dirty, false);
+      assert.equal(cleanAsync?.addedLines, 0);
+
+      // Warm clean -> dirty transition (staged + unstaged + untracked).
+      writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nstaged\n', 'utf8');
+      execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'line1\nstaged\nunstaged\n', 'utf8');
+      writeFileSync(path.join(repoDir, 'new.txt'), 'u1\nu2\n', 'utf8');
+
+      const syncRes = collectGitStatus({
+        cwd: repoDir,
+        kimiHome: kimiHomeSync,
+        ttlMs: 0,
+        timeoutMs: 2_000,
+        nowMs: 10_000,
+      });
+      const asyncRes = await collectGitStatusAsync({
+        cwd: repoDir,
+        kimiHome: kimiHomeAsync,
+        ttlMs: 0,
+        timeoutMs: 2_000,
+        nowMs: 10_000,
+      });
+      assert.deepEqual(asyncRes, syncRes);
+      assert.equal(asyncRes?.changedFiles, 2);
+      assert.equal(asyncRes?.stagedCount, 1);
+      assert.equal(asyncRes?.unstagedCount, 1);
+      assert.equal(asyncRes?.untrackedCount, 1);
+      assert.equal(asyncRes?.addedLines, 4);
+      assert.equal(asyncRes?.deletedLines, 1);
+
+      // Cached hit within TTL returns identical snapshot without rerunning git.
+      const cachedAsync = await collectGitStatusAsync({
+        cwd: repoDir,
+        kimiHome: kimiHomeAsync,
+        timeoutMs: 2_000,
+        nowMs: 10_500,
+      });
+      assert.equal(cachedAsync?.collectedAt, 10_000);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  void it('degrades collectGitStatusAsync to HEAD fallback when deadline is expired with positive control', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'kimi-hud-git-async-deadline-'));
+    try {
+      const kimiHome = path.join(tmpDir, 'kimi-home');
+      const repoDir = path.join(tmpDir, 'repo');
+      execFileSync('git', ['init', '--template=', '-b', 'feat-deadline', repoDir], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test User'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'a\n', 'utf8');
+      execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' });
+      execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' });
+      writeFileSync(path.join(repoDir, 'a.txt'), 'a\nb\n', 'utf8');
+
+      // Positive control: generous deadline captures dirty file and diff line count.
+      const ok = await collectGitStatusAsync({
+        cwd: repoDir,
+        kimiHome,
+        ttlMs: 0,
+        timeoutMs: 2_000,
+        allowCacheWrite: false,
+        nowMs: 10_000,
+      });
+      assert.equal(ok?.branch, 'feat-deadline');
+      assert.equal(ok?.dirty, true);
+      assert.equal(ok?.addedLines, 1);
+
+      // Expired deadline degrades to HEAD branch fallback without throwing.
+      const degraded = await collectGitStatusAsync({
+        cwd: repoDir,
+        kimiHome,
+        ttlMs: 0,
+        timeoutMs: 2_000,
+        deadlineMs: Date.now() - 1,
+        allowCacheWrite: false,
+        nowMs: 20_000,
+      });
+      assert.equal(degraded?.branch, 'feat-deadline');
+      assert.equal(degraded?.dirty, false);
+      assert.equal(degraded?.addedLines, 0);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

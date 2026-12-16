@@ -47,7 +47,7 @@ void describe('dist bundles smoke tests', () => {
       const repoDir = path.join(tmpDir, 'demo-repo');
       const sessionDir = path.join(kimiHome, 'sessions', 'ws1', 'ses-rich');
       mkdirSync(path.join(sessionDir, 'agents', 'main'), { recursive: true });
-      execFileSync('git', ['init', '-b', 'feat-hud', repoDir], { stdio: 'ignore' });
+      execFileSync('git', ['init', '--template=', '-b', 'feat-hud', repoDir], { stdio: 'ignore' });
       execFileSync('git', ['-C', repoDir, 'config', 'user.email', 't@example.com'], { stdio: 'ignore' });
       execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test'], { stdio: 'ignore' });
       writeFileSync(path.join(repoDir, 'file.txt'), 'a\nb\n', 'utf8');
