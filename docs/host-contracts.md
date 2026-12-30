@@ -114,3 +114,53 @@ Supported manifest paths: `<plugin_root>/kimi.plugin.json` (preferred) or `<plug
   - `#3505` / `#2332` — Windows `cmd /s` double-quote stripping bug in `status_line.command`
   - `#3567` — Missing `windowsHide: true` spawning console windows on Windows
   - `#4882` — POSIX `sh` PATH lookup overhead per invocation
+
+## 6. Agent Progress Files (v1)
+
+Progress of coding agents that a dispatcher started from this project. Any tool can write these files; the HUD only reads them, and neither side needs the other. This contract is not part of Kimi Code.
+
+- **Location**: `$AGENT_PROGRESS_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/agent-progress/`. The directory is `0700`. Each dispatch owns one `0600` file named `<start time in ms>-<pid>.json`, replaced atomically. The writer removes its old files; the HUD never writes or deletes there.
+- **Bounds**: each render reads the 256 newest files by name, whatever their project, skipping symlinks, non-regular files and files over 128 KiB.
+
+```json
+{
+  "version": 1,
+  "source": "example-runner",
+  "pid": 4242,
+  "caller": "kimi",
+  "session_id": "5f0c7a52-0d0e-4c55-9f0e-3f6d2b8f4a11",
+  "cwd": "/abs/project",
+  "started_at": 1798603615.8,
+  "closed_at": null,
+  "jobs": [
+    {
+      "id": "intro", "agent": "gemini", "name": "Gemini", "title": "Rewrite intro",
+      "state": "running", "started_at": 1798603615.8, "last_at": 1798603640.1, "ended_at": null,
+      "action": { "kind": "run", "target": "pnpm test" }, "steps": 17, "reason": ""
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| :--- | :--- |
+| `started_at`, `last_at`, `ended_at`, `closed_at` | Unix seconds, fractions allowed. `last_at` is the agent's last sign of life; `closed_at` is when the whole dispatch ended. |
+| `pid`, `cwd` | the dispatcher's process and working directory (absolute) |
+| `state` | `queued`, `running`, or a final `success`, `failed`, `timeout`, `timeout_partial`, `cancelled`. `ended_at` is a number exactly when the state is final. |
+| `action` | `null`, or `kind` (`read`, `search`, `edit`, `run`, `tool`, `think`, `reply`) with a `target` that may be empty |
+| `steps`, `reason` | tool calls so far; why the job failed or timed out. The writer redacts secrets from `target` and `reason`. |
+| `caller` | the client that dispatched the run (`claude`, `codex`, `kimi`, ...), or an empty string when unknown |
+| `session_id` | optional: that client's session ID (`KIMI_CODE_SESSION_ID` for Kimi Code), or an empty string when unknown |
+| `source`, `id`, `agent` | written for other readers; required, but not shown by the HUD |
+
+Display rules:
+
+- **Project**: a run is shown when its `cwd` equals, contains or is inside the payload's `cwd`.
+- **Session**: runs of another `caller` are hidden, and so are runs whose `session_id` differs from the session's. A run that leaves either one empty is not hidden by it.
+- **Silence**: a running job reads `quiet` from 90 s after `last_at` and `no activity` from 300 s. Neither implies failure.
+- **Interrupted**: when `closed_at` is `null` but `pid` no longer exists, unfinished jobs read `interrupted`. The run is hidden 10 minutes after its latest `last_at`.
+- **Linger**: results stay for 30 s after `closed_at`.
+- **Order**: the longest-running job, else the first queued, else the last finished, then `+N` for the others.
+- **Versioning**: unknown fields are ignored. A file with another `version`, or with any missing, mistyped or out-of-range field, is skipped silently.
+
+Kimi Code sets `KIMI_CODE_SESSION_ID` for the commands its `Bash` tool runs, from the same session as the payload's `sessionId` (read from the 2.10.0 bundle). Subagents run inside that session and share the ID.

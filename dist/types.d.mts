@@ -54,6 +54,40 @@ export interface ActiveCompactionState {
 	readonly compactedMessages: number | null;
 	readonly applied: boolean;
 }
+export interface ProgressAction {
+	readonly kind: "read" | "search" | "edit" | "run" | "tool" | "think" | "reply";
+	readonly target: string;
+}
+export interface ProgressJobBase {
+	readonly name: string;
+	readonly title: string;
+	readonly startedAtMs: number;
+	/** Last sign of life from the agent. */
+	readonly lastAtMs: number;
+	readonly action: ProgressAction | null;
+	readonly steps: number;
+	readonly reason: string;
+}
+export type ProgressJob = ProgressJobBase & ({
+	readonly state: "queued" | "running";
+	readonly endedAtMs: null;
+} | {
+	readonly state: "success" | "failed" | "timeout" | "timeout_partial" | "cancelled";
+	readonly endedAtMs: number;
+});
+/** One Agent Progress v1 file: the jobs of a single dispatch. */
+export interface ProgressFile {
+	readonly pid: number;
+	/** Dispatching client, or an empty string when the writer could not tell. */
+	readonly caller: string;
+	readonly sessionId: string | undefined;
+	readonly cwd: string;
+	readonly closedAtMs: number | null;
+	readonly jobs: readonly ProgressJob[];
+}
+export interface ProgressRun extends ProgressFile {
+	readonly isDispatcherAlive: boolean;
+}
 
 export interface KimiStatusLinePayload {
 	readonly model: string;
@@ -251,6 +285,7 @@ export interface RenderStatusLineOptions {
 	readonly thinkingEffort?: string | null;
 	readonly git?: GitRepoStatus | null;
 	readonly quota?: QuotaSnapshot | null;
+	readonly agentProgress?: readonly ProgressRun[];
 	readonly nowMs?: number;
 }
 export type InspectSection = "context" | "git" | "cost" | "quota" | "perf" | "tools" | "skills" | "mcps" | "agents" | "todos";

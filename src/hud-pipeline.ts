@@ -1,3 +1,4 @@
+import { collectAgentProgress } from './collectors/agent-progress.ts';
 import { collectGitStatus, collectGitStatusAsync } from './collectors/git-collector.ts';
 import { readCachedQuota } from './collectors/quota-collector.ts';
 import { writeSnapshotIfChanged } from './collectors/snapshot-writer.ts';
@@ -258,6 +259,7 @@ function finalizeHudExecution(
     thinkingEffort: telemetry.thinkingEffort,
     git,
     quota: telemetry.quota,
+    agentProgress: collectAgentProgress(ctx.payload.cwd, ctx.payload.sessionId.trim(), ctx.env),
     snapshotUrl,
     nowMs: renderNowMs,
   });

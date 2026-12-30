@@ -1,4 +1,10 @@
-import type { ActiveCompactionState, CompactionRecord, CompactionSummary, QuotaSnapshot } from './types-telemetry.ts';
+import type {
+  ActiveCompactionState,
+  CompactionRecord,
+  CompactionSummary,
+  ProgressRun,
+  QuotaSnapshot,
+} from './types-telemetry.ts';
 
 export type * from './types-telemetry.ts';
 
@@ -242,6 +248,7 @@ export interface RenderStatusLineOptions {
   readonly thinkingEffort?: string | null;
   readonly git?: GitRepoStatus | null;
   readonly quota?: QuotaSnapshot | null;
+  readonly agentProgress?: readonly ProgressRun[];
   readonly nowMs?: number;
 }
 

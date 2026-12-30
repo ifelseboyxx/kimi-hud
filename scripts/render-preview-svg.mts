@@ -6,7 +6,7 @@ import { isMainEntry } from '../src/core/fs-utils.ts';
 import { DEFAULT_HUD_CONFIG } from '../src/core/hud-config.ts';
 import { visibleWidth } from '../src/render/ansi.ts';
 import { createPreviewQuota, formatStatusLine, PREVIEW_PAYLOAD } from '../src/render/format-statusline.ts';
-import type { GitRepoStatus, KimiStatusLinePayload, SessionMetrics } from '../src/types.ts';
+import type { GitRepoStatus, KimiStatusLinePayload, ProgressRun, SessionMetrics } from '../src/types.ts';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Fixed clock so the committed asset is reproducible.
@@ -14,7 +14,10 @@ const PREVIEW_NOW_MS = Date.UTC(2026, 10, 28, 12, 0, 0);
 const LINE_HEIGHT_PX = 24;
 const PAD_TOP_PX = 58;
 const PAD_BOTTOM_PX = 24;
-const SVG_WIDTH_PX = 1300;
+const SVG_WIDTH_PX = 1440;
+// The terminal theme the HUD is used in, so the asset looks like a real session.
+const BACKGROUND_FILL = '#272a31';
+const BORDER_STROKE = '#3a3e46';
 const DEFAULT_FILL = '#e2e8f0';
 const DIM_FILL = '#64748b';
 const ESC = String.fromCharCode(0x1b);
@@ -91,16 +94,7 @@ function createPreviewFixture(nowMs: number): {
     },
     contextTokens: 110_000,
     compacting: false,
-    compaction: {
-      count: 2,
-      last: {
-        trigger: 'manual',
-        tokensBefore: 264_000,
-        tokensAfter: 40_000,
-        compactedMessages: 120,
-        completedAt: nowMs - 120_000,
-      },
-    },
+    compaction: { count: 0, last: null },
     turnActive: true,
     turnStartedAt: nowMs - 84_000,
     retryingAttempt: null,
@@ -137,6 +131,30 @@ function createPreviewFixture(nowMs: number): {
     collectedAt: nowMs,
   };
   return { payload, session, git };
+}
+
+/** Fictional dispatched agents, so the asset needs no screenshot of a real session. */
+function dispatchedRun(nowMs: number): ProgressRun {
+  const job = (name: string, title: string, ageSec: number): ProgressRun['jobs'][number] => ({
+    name,
+    title,
+    state: 'running',
+    startedAtMs: nowMs - ageSec * 1000,
+    lastAtMs: nowMs - 1000,
+    endedAtMs: null,
+    action: null,
+    steps: 7,
+    reason: '',
+  });
+  return {
+    pid: 1,
+    caller: 'kimi',
+    sessionId: undefined,
+    cwd: '/Users/me/work/kimi-hud',
+    closedAtMs: null,
+    isDispatcherAlive: true,
+    jobs: [job('CodeBuddy', 'Review docs', 139), job('Codex', 'Fix the parser', 82)],
+  };
 }
 
 /** Converts one ANSI-colored line into SVG tspans, preserving truecolor, SGR 16, bold, and dim. */
@@ -202,6 +220,7 @@ export function buildPreviewSvg(): string {
     session,
     git,
     quota,
+    agentProgress: [dispatchedRun(PREVIEW_NOW_MS)],
     snapshotUrl: 'file:///tmp/kimi_hud_snapshot_preview.md',
     nowMs: PREVIEW_NOW_MS,
   });
@@ -224,12 +243,12 @@ export function buildPreviewSvg(): string {
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="kimi-hud single-line terminal status bar preview">`,
-    `  <rect width="${width}" height="${height}" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>`,
+    `  <rect width="${width}" height="${height}" rx="12" fill="${BACKGROUND_FILL}" stroke="${BORDER_STROKE}" stroke-width="1.5"/>`,
     '  <circle cx="24" cy="22" r="5.5" fill="#f87171"/>',
     '  <circle cx="42" cy="22" r="5.5" fill="#facc15"/>',
     '  <circle cx="60" cy="22" r="5.5" fill="#4ade80"/>',
     `  <text x="${width / 2}" y="26" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">kimi-hud — Kimi Code CLI single-line status HUD</text>`,
-    `  <line x1="0" y1="40" x2="${width}" y2="40" stroke="#1e293b" stroke-width="1"/>`,
+    `  <line x1="0" y1="40" x2="${width}" y2="40" stroke="${BORDER_STROKE}" stroke-width="1"/>`,
     textNodes,
     '</svg>',
     '',

@@ -16,6 +16,16 @@ export function resolveKimiHome(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveHomeDir(env), '.kimi-code');
 }
 
+/** Where dispatchers of other agents publish Agent Progress files; the HUD only reads it. */
+export function resolveAgentProgressDir(env: NodeJS.ProcessEnv = process.env): string {
+  const home = resolveHomeDir(env);
+  const expandHome = (dir: string): string =>
+    dir === '~' || dir.startsWith('~/') ? path.join(home, dir.slice(1)) : dir;
+  const explicit = nonEmptyStr(env.AGENT_PROGRESS_DIR);
+  if (explicit !== undefined) return path.resolve(expandHome(explicit));
+  return path.join(expandHome(nonEmptyStr(env.XDG_STATE_HOME) ?? '~/.local/state'), 'agent-progress');
+}
+
 export function resolveTuiConfigPath(kimiHome: string): string {
   return path.join(kimiHome, 'tui.toml');
 }

@@ -16,7 +16,7 @@
 
 [安装](#安装) · [显示效果](#显示效果) · [溢出检视与伴随分屏](#溢出检视与伴随监控分屏) · [配置与自定义](#配置与自定义) · [卸载](#卸载) · [更新日志](CHANGELOG.md) · [English](README.md)
 
-<img src="assets/preview.svg" width="100%" alt="kimi-hud 渲染在 Kimi Code CLI 内置底栏上方的单行状态栏预览，展示模型、思考强度、权限模式、Git 变更统计、耗时、吞吐、缓存命中率、压缩次数、5h/1m 配额、费用与 snapshot 链接">
+<img src="assets/preview.svg" width="100%" alt="kimi-hud 渲染在 Kimi Code CLI 内置底栏上方的单行状态栏预览，展示模型、思考强度、权限模式、外派 Agent 进度、Git 变更统计、耗时、吞吐、缓存命中率、5h/1m 配额、费用与 snapshot 链接">
 <br>
 <sub>渲染在 Kimi Code CLI 内置第 2 行正上方的默认 <code>balanced</code> 单行 HUD</sub>
 
@@ -63,6 +63,7 @@ Kimi Code CLI 执行任务时，内置底部栏只展示提示文案与上下文
 - **工作区与 Git（`workspace`、`git`）** — 仓库目录与带缓存的无锁 Git 状态（`git:(branch =N ↑A↓B) Nf +X -Y`，括号内展示冲突 `=N` 与远端 `↑↓`，括号外展示去重改动文件数 `Nf` 及含安全上限未跟踪文本文件的紧凑 `+N -M` 变更行数，`maxLineWidth < 100` 时自动降级为 `git:(branch) Nf`；自动中和仓库级 hooks/filters/textconv 并禁止部分克隆按需联网取对象）
 - **执行耗时、吞吐、缓存、压缩计数、额度与费用（`duration`、`tps`、`perf`、`cache`、`compactions`、`quota`、`cost`）** — 实时 **执行耗时**（回合执行中青色实时计时 `◐ 1m24s`，结束后展示上轮耗时 `✓ 31s` / 异常 `! 1h09m`，并在 `inspect`、`watch` 与快照中一并展示累计执行耗时与工具/子代理耗时）、紧凑流式速度（`tps` 默认仅输出 `86tok/s`，切到 `perf` 输出 `TTFT 410ms 86tok/s` 且两者同开自动去重）、缓存命中率（`cache 87%`，命中率 `>= 50%` 绿色高亮）、**主会话上下文压缩计数**（`cmp:2`，为 `0` 时自动隐藏，在 `inspect`、`watch` 与快照中展示最近一次压缩前后 token 变化及 `manual`/`auto` 触发方式）、实时 **5h / 7d / 1m 套餐剩余额度**（`5h 73%(2h14m) · 1m 74%(15d)`，按余量自动绿/黄/红着色并支持离线过期灰显，后台异步缓存官方 `/coding/v1/usages`，并在 `inspect`、`watch` 与快照中展示月度 `kimi`/`code` 明细及可选 Extra Usage 余额），以及 100% 离线美元 / 人民币会话费用估算（估算值带 `~` 前缀）
 - **前置异常告警、按需展开片段与快照（`alerts`、`activity`、`skills`、`mcps`、`rules`、`agents`、`todos`、`snapshot`）** — `alerts` 前置在模型后方（正常态 0 列宽），异常时高亮 `APPROVAL(N)`、`retry#N`，并在未显示 `mcps` / `activity` 时自动接管 `MCP!(N)` 与 `compacting` 提示；活跃工具（耗时 `>= 1s` 自动附带实时耗时）、最近激活 Skill（`skill:ask-matt`）、MCP 计数（`mcp:2` / `mcp:1/2!`）、可选 `AGENTS.md:N` 规则计数、子代理/Swarm 与待办进度均可通过 `--enable` 单项开启或 `--preset full` 一键全开，行尾同时保留可点击 OSC 8 `snapshot` 链接（打开本地 `0o600` Markdown 完整快照）
+- **外派 Agent** — 当前会话通过工具派出其他编程 Agent，该工具只要写出 [Agent Progress](docs/host-contracts.md#6-agent-progress-files-v1) 进度文件，任何预设下都会在模型与告警之后显示一段，例如 `◐ Gemini Rewrite intro 03:42 +2`：显示跑得最久的一个，`+2` 是其余个数。`◌ … quiet` 表示 90 秒没有动静，`! … no activity` 表示 5 分钟没有动静。其他客户端或其他 Kimi Code 会话派出的不显示。无需配置，整次派发结束 30 秒后消失；Kimi Code 只在界面重绘时刷新状态栏，会话空闲时会停在最后一帧
 
 ### 单行展示预设
 

@@ -10,6 +10,7 @@ import type {
   QuotaSnapshot,
   RenderStatusLineOptions,
 } from '../types.ts';
+import { formatAgentProgressSegment } from './agent-progress-segment.ts';
 import {
   blue,
   bold,
@@ -41,6 +42,9 @@ import {
   formatTodosSegment,
   formatTpsSegment,
 } from './statusline-segments.ts';
+
+/** Kimi Code cuts the line at its right edge without reporting a width, so dispatched agents follow these. */
+const LEADING_SEGMENTS: ReadonlySet<HudSegmentId> = new Set(['model', 'thinking', 'mode', 'alerts']);
 
 interface RenderedSegment {
   readonly text: string;
@@ -151,9 +155,16 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
     segments.push({ text, priority });
   };
 
+  let pendingProgress = formatAgentProgressSegment(options.agentProgress ?? [], colorMode, nowMs);
+  const placeProgress = (): void => {
+    if (pendingProgress !== null) pushSeg(pendingProgress, 5);
+    pendingProgress = null;
+  };
+
   for (const seg of effectiveSegments) {
     if (emitted.has(seg)) continue;
     emitted.add(seg);
+    if (!LEADING_SEGMENTS.has(seg)) placeProgress();
 
     switch (seg) {
       case 'mode': {
@@ -302,6 +313,8 @@ export function formatStatusLine(payload: KimiStatusLinePayload, options: Render
       }
     }
   }
+
+  placeProgress();
 
   const separator = ` ${gray('│', colorMode)} `;
   return joinSegmentsWithWidthLimit(segments, separator, config.maxLineWidth);

@@ -4,6 +4,12 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+
+- Show coding agents that this session dispatched (for example Codex or Gemini runs) right after the model and alerts, under every preset: the longest-running agent with its task, elapsed time and state, and how many others there are. Works with any tool that writes Agent Progress v1 files (`docs/host-contracts.md` §6). Nothing changes when there are none.
+
 ## [0.4.1] - 2026-12-16
 
 ### Changed
@@ -96,7 +102,8 @@ All notable changes to `kimi-hud` live here. Format follows [Keep a Changelog](h
 - **Inspector, popup, and watch pane (`dist/cli.mjs`)**: read-only incremental `wire.jsonl` collector (`v4` cache, symlink refusal, and session-root containment) backing `kimi-hud inspect` (`--json`, `--md`, `--section`, `--session`, `--list`), single-key-dismiss `-p` popups with `--keybindings` templates, and `fs.watch`-driven `kimi-hud watch` (`full`, `compact`, `swarm`, `minimal`).
 - **Configuration, profiles, and installer (`scripts/install.mjs`, `kimi.plugin.json`)**: 2-column `kimi-hud configure -i` TUI with live preview, secret-scrubbed `export-profile` / `import-profile`, `/kimi-hud:setup`, `/kimi-hud:status`, and `/kimi-hud:uninstall` commands plus the `kimi-hud` skill, ownership-checked `wire` / `on` / `off` / `unwire [--purge]` and read-only `doctor`, and space-free Windows `.cmd` shims with 8.3 short-path support.
 
-[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ifelseboyxx/kimi-hud/compare/v0.3.0...v0.3.1

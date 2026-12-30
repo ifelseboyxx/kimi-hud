@@ -30,7 +30,7 @@ void describe('dist bundles smoke tests', () => {
       const out = execFileSync(process.execPath, [HUD_DIST], {
         input: payload,
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: tmpDir, NO_COLOR: '1' },
+        env: { ...process.env, KIMI_CODE_HOME: tmpDir, AGENT_PROGRESS_DIR: tmpDir, NO_COLOR: '1' },
         timeout: 5_000,
       });
 
@@ -133,7 +133,14 @@ void describe('dist bundles smoke tests', () => {
       const out = execFileSync(process.execPath, [HUD_DIST], {
         input: payload,
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', COLORTERM: 'truecolor', NO_COLOR: '' },
+        env: {
+          ...process.env,
+          KIMI_CODE_HOME: kimiHome,
+          AGENT_PROGRESS_DIR: kimiHome,
+          TERM: 'xterm-256color',
+          COLORTERM: 'truecolor',
+          NO_COLOR: '',
+        },
         timeout: 5_000,
       });
 
@@ -160,7 +167,13 @@ void describe('dist bundles smoke tests', () => {
       const fullOut = execFileSync(process.execPath, [HUD_DIST], {
         input: payload,
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
+        env: {
+          ...process.env,
+          KIMI_CODE_HOME: kimiHome,
+          AGENT_PROGRESS_DIR: kimiHome,
+          TERM: 'xterm-256color',
+          NO_COLOR: '',
+        },
         timeout: 5_000,
       });
       assert.ok(fullOut.includes('skill:ask-matt'));
@@ -173,7 +186,13 @@ void describe('dist bundles smoke tests', () => {
       const perfOut = execFileSync(process.execPath, [HUD_DIST], {
         input: payload,
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: kimiHome, TERM: 'xterm-256color', NO_COLOR: '' },
+        env: {
+          ...process.env,
+          KIMI_CODE_HOME: kimiHome,
+          AGENT_PROGRESS_DIR: kimiHome,
+          TERM: 'xterm-256color',
+          NO_COLOR: '',
+        },
         timeout: 5_000,
       });
       assert.ok(perfOut.includes('TTFT'));
@@ -190,7 +209,7 @@ void describe('dist bundles smoke tests', () => {
       const out = execFileSync(process.execPath, [HUD_DIST], {
         input: '{not valid json',
         encoding: 'utf8',
-        env: { ...process.env, KIMI_CODE_HOME: tmpDir, NO_COLOR: '1' },
+        env: { ...process.env, KIMI_CODE_HOME: tmpDir, AGENT_PROGRESS_DIR: tmpDir, NO_COLOR: '1' },
         timeout: 5_000,
       });
       assert.equal(out, '');
